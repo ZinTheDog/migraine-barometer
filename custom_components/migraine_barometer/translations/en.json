@@ -1,0 +1,1049 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up a place",
+        "description": "A place is where your own sensors are, normally your home. It uses Home Assistant's home location and home zone. After setup, add each person with \"Add person\".",
+        "data": {
+          "name": "Name of the place"
+        },
+        "data_description": {
+          "name": "Shown on the place's device and its entities, for example \"Home\"."
+        }
+      },
+      "sources": {
+        "title": "Weather sources (optional)",
+        "description": "You can skip this. With nothing picked, Migraine Barometer uses free public weather data from Open-Meteo for your Home Assistant home location, rounded to about 1 km. Nothing else is sent.\n\nFor the most accurate readings, pick your own sensors (for example a weather station). For each measure they're tried in the order listed, then the weather entity, then online data. Only sensors of the right kind are listed.\n\nThe unit choices set the starting unit for new sensors; calculations always use metric units. To change a unit later, open the sensor and change its unit.",
+        "data": {
+          "pressure_sensors": "Pressure sensors, sea-level (recommended, in order of preference)",
+          "surface_pressure_sensors": "Surface (station) pressure sensors",
+          "temperature_sensors": "Temperature sensors",
+          "humidity_sensors": "Humidity sensors",
+          "gust_sensors": "Wind gust sensors",
+          "weather_entity": "Weather entity (backup)",
+          "use_online": "Use online data when no sensor is available",
+          "unit_temperature": "Temperature unit",
+          "unit_pressure": "Pressure unit",
+          "unit_wind": "Wind speed unit",
+          "unit_elevation": "Elevation unit",
+          "unit_distance": "Distance unit (home area)",
+          "pm25_sensors": "PM2.5 sensors",
+          "nitrogen_dioxide_sensors": "Nitrogen dioxide (NO₂) sensors",
+          "ozone_sensors": "Ozone sensors",
+          "lightning_count_sensor": "Lightning strike count sensor",
+          "lightning_distance_sensor": "Lightning strike distance sensor",
+          "lightning_count_mode": "How does this counter count?"
+        },
+        "data_description": {
+          "pressure_sensors": "Sea-level (relative) pressure, as most weather stations and weather services report it. Drives the pressure change windows. Drag to change the order.",
+          "surface_pressure_sensors": "Optional. The unadjusted pressure where the sensor is (often called absolute or station pressure), not sea-level. Without one, online data is used.",
+          "temperature_sensors": "Optional. Outdoor temperature sensors, in order of preference.",
+          "humidity_sensors": "Optional. Outdoor humidity sensors, in order of preference.",
+          "gust_sensors": "Optional. Wind gust sensors (wind speed sensors that report gusts), in order of preference.",
+          "weather_entity": "Optional. Used for each measure when none of your sensors has a reading and the weather entity reports it. It isn't used for surface pressure.",
+          "use_online": "Asks Open-Meteo for weather and air quality at your home location, rounded to about 1 km, once an hour (two requests: weather, and air quality). Turn off to use only your own sources.",
+          "unit_temperature": "Sets the starting unit for new temperature sensors. To change it later, open the sensor and change its unit.",
+          "unit_pressure": "Sets the starting unit for new pressure sensors. To change it later, open the sensor and change its unit.",
+          "unit_wind": "Sets the starting unit for new wind gust sensors. To change it later, open the sensor and change its unit.",
+          "unit_elevation": "Sets the starting unit for new elevation sensors. To change it later, open the sensor and change its unit.",
+          "unit_distance": "The unit for the home area distance (under Configure) and the Outside home area sensor's distance.",
+          "pm25_sensors": "Optional, for example from an air quality integration. Without one, online air quality data is used.",
+          "nitrogen_dioxide_sensors": "Optional. Sensors in ppb or ppm are converted to µg/m³ with Home Assistant's own converter (at 20 °C and 1 atm). Without one, online air quality data is used.",
+          "ozone_sensors": "Optional. Sensors in ppb or ppm are converted to µg/m³ with Home Assistant's own converter (at 20 °C and 1 atm). Without one, online air quality data is used.",
+          "lightning_count_sensor": "Optional; there's no online source for lightning. Only sensors that report a number are listed.",
+          "lightning_distance_sensor": "Optional. The distance to the latest strike. Lightning entities are only created for the sensors you pick, and removed if you unpick them.",
+          "lightning_count_mode": "Most stations either keep a running total, or show how many strikes happened since the last reading. Leave this on automatic unless the count looks wrong. A count of \"strikes in the last hour\" isn't supported."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Enter a name with at least one letter or number.",
+      "no_source": "Pick at least one sensor or weather entity, or turn on online data."
+    },
+    "abort": {
+      "already_configured": "This place is already set up.",
+      "single_instance_allowed": "Migraine Barometer supports one place for now. Add people to it with \"Add person\"."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Weather sources and home area",
+        "description": "You can skip this. With nothing picked, Migraine Barometer uses free public weather data from Open-Meteo for your Home Assistant home location, rounded to about 1 km. Nothing else is sent.\n\nFor the most accurate readings, pick your own sensors (for example a weather station). For each measure they're tried in the order listed, then the weather entity, then online data. Only sensors of the right kind are listed.\n\nTo change how a sensor's value is shown (for example °C or °F), open the sensor and change its unit.",
+        "data": {
+          "pressure_sensors": "Pressure sensors, sea-level (recommended, in order of preference)",
+          "surface_pressure_sensors": "Surface (station) pressure sensors",
+          "temperature_sensors": "Temperature sensors",
+          "humidity_sensors": "Humidity sensors",
+          "gust_sensors": "Wind gust sensors",
+          "weather_entity": "Weather entity (backup)",
+          "use_online": "Use online data when no sensor is available",
+          "travel_radius_km": "Distance from home that counts as outside the home area",
+          "pm25_sensors": "PM2.5 sensors",
+          "nitrogen_dioxide_sensors": "Nitrogen dioxide (NO₂) sensors",
+          "ozone_sensors": "Ozone sensors",
+          "lightning_count_sensor": "Lightning strike count sensor",
+          "lightning_distance_sensor": "Lightning strike distance sensor",
+          "lightning_window_hours": "Lightning look-back (hours)",
+          "lightning_count_mode": "How does this counter count?"
+        },
+        "data_description": {
+          "pressure_sensors": "Sea-level (relative) pressure, as most weather stations and weather services report it. Drives the pressure change windows. Drag to change the order.",
+          "surface_pressure_sensors": "Optional. The unadjusted pressure where the sensor is (often called absolute or station pressure), not sea-level. Without one, online data is used.",
+          "temperature_sensors": "Optional. Outdoor temperature sensors, in order of preference.",
+          "humidity_sensors": "Optional. Outdoor humidity sensors, in order of preference.",
+          "gust_sensors": "Optional. Wind gust sensors (wind speed sensors that report gusts), in order of preference.",
+          "weather_entity": "Optional. Used for each measure when none of your sensors has a reading and the weather entity reports it. It isn't used for surface pressure.",
+          "use_online": "Asks Open-Meteo for weather and air quality at your home location, rounded to about 1 km, once an hour (two requests: weather, and air quality). Turn off to use only your own sources.",
+          "travel_radius_km": "How far from home a person must be before they count as outside the home area and get weather readings for where they are. It starts beyond this distance and stops only once they're back within three-quarters of it (for example, 20 mi stops at 15 mi), so it doesn't flip on and off near the edge. When you add a place, this starts at 20 mi (32 km). Inside it, the home readings are used, even in another zone. Shown in your Home Assistant unit system.",
+          "pm25_sensors": "Optional, for example from an air quality integration. Without one, online air quality data is used.",
+          "nitrogen_dioxide_sensors": "Optional. Sensors in ppb or ppm are converted to µg/m³ with Home Assistant's own converter (at 20 °C and 1 atm). Without one, online air quality data is used.",
+          "ozone_sensors": "Optional. Sensors in ppb or ppm are converted to µg/m³ with Home Assistant's own converter (at 20 °C and 1 atm). Without one, online air quality data is used.",
+          "lightning_count_sensor": "Optional; there's no online source for lightning. Only sensors that report a number are listed.",
+          "lightning_distance_sensor": "Optional. The distance to the latest strike. Lightning entities are only created for the sensors you pick, and removed if you unpick them.",
+          "lightning_window_hours": "How many hours back the lightning entities count strikes, from 1 to 24. When you add a place, this starts at 3 hours. This is your choice, not a value from a study.",
+          "lightning_count_mode": "Most stations either keep a running total, or show how many strikes happened since the last reading. Leave this on automatic unless the count looks wrong. A count of \"strikes in the last hour\" isn't supported."
+        }
+      }
+    },
+    "error": {
+      "no_source": "Pick at least one sensor or weather entity, or turn on online data.",
+      "radius_out_of_range": "Enter a distance between 5 and 500 km (3 and 300 mi)."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "pressure": {
+        "name": "Pressure"
+      },
+      "pressure_change": {
+        "name": "Pressure change {hours} h"
+      },
+      "pressure_range_24h": {
+        "name": "Pressure range 24 h"
+      },
+      "pressure_forecast_change_24h": {
+        "name": "Forecast pressure change next 24 h"
+      },
+      "surface_pressure": {
+        "name": "Surface pressure"
+      },
+      "surface_pressure_change_24h": {
+        "name": "Surface pressure change 24 h"
+      },
+      "temperature": {
+        "name": "Temperature"
+      },
+      "temperature_change_24h": {
+        "name": "Temperature change 24 h"
+      },
+      "temperature_range_24h": {
+        "name": "Temperature range 24 h"
+      },
+      "humidity": {
+        "name": "Humidity"
+      },
+      "max_wind_gust_24h": {
+        "name": "Max wind gust 24 h"
+      },
+      "elevation": {
+        "name": "Elevation"
+      },
+      "pm25": {
+        "name": "PM2.5"
+      },
+      "pm25_previous_day_average": {
+        "name": "PM2.5 previous day average"
+      },
+      "nitrogen_dioxide": {
+        "name": "Nitrogen dioxide"
+      },
+      "nitrogen_dioxide_previous_day_average": {
+        "name": "Nitrogen dioxide previous day average"
+      },
+      "ozone": {
+        "name": "Ozone"
+      },
+      "ozone_previous_day_average": {
+        "name": "Ozone previous day average"
+      },
+      "weather_source": {
+        "name": "Weather source"
+      },
+      "location": {
+        "name": "Location",
+        "state_attributes": {
+          "assumed": {
+            "name": "Assumed"
+          },
+          "following": {
+            "name": "Following"
+          }
+        }
+      },
+      "away_pressure": {
+        "name": "Away pressure"
+      },
+      "away_pressure_change": {
+        "name": "Away pressure change {hours} h"
+      },
+      "away_pressure_range_24h": {
+        "name": "Away pressure range 24 h"
+      },
+      "away_pressure_forecast_change_24h": {
+        "name": "Away forecast pressure change next 24 h"
+      },
+      "away_surface_pressure": {
+        "name": "Away surface pressure"
+      },
+      "away_surface_pressure_change_24h": {
+        "name": "Away surface pressure change 24 h"
+      },
+      "away_temperature": {
+        "name": "Away temperature"
+      },
+      "away_temperature_change_24h": {
+        "name": "Away temperature change 24 h"
+      },
+      "away_temperature_range_24h": {
+        "name": "Away temperature range 24 h"
+      },
+      "away_humidity": {
+        "name": "Away humidity"
+      },
+      "away_max_wind_gust_24h": {
+        "name": "Away max wind gust 24 h"
+      },
+      "away_elevation": {
+        "name": "Away elevation"
+      },
+      "away_elevation_change": {
+        "name": "Away elevation change from home"
+      },
+      "away_pm25": {
+        "name": "Away PM2.5"
+      },
+      "away_pm25_previous_day_average": {
+        "name": "Away PM2.5 previous day average"
+      },
+      "away_nitrogen_dioxide": {
+        "name": "Away nitrogen dioxide"
+      },
+      "away_nitrogen_dioxide_previous_day_average": {
+        "name": "Away nitrogen dioxide previous day average"
+      },
+      "away_ozone": {
+        "name": "Away ozone"
+      },
+      "away_ozone_previous_day_average": {
+        "name": "Away ozone previous day average"
+      },
+      "lightning_strikes": {
+        "name": "Lightning strikes last {hours} h"
+      },
+      "lightning_closest": {
+        "name": "Closest lightning last {hours} h"
+      },
+      "last_export": {
+        "name": "Last export"
+      },
+      "last_attack": {
+        "name": "Last attack"
+      },
+      "days_since_last_attack": {
+        "name": "Days since last attack"
+      },
+      "attacks_last_30_days": {
+        "name": "Attacks in last 30 days"
+      },
+      "online_data": {
+        "name": "Online data",
+        "state": {
+          "working": "Working",
+          "failing": "Failing",
+          "off": "Off"
+        },
+        "state_attributes": {
+          "since": {
+            "name": "Failing since"
+          },
+          "error": {
+            "name": "Error"
+          },
+          "next_try": {
+            "name": "Next try"
+          },
+          "affected": {
+            "name": "Unavailable because of it"
+          },
+          "away_spots_failing": {
+            "name": "Spots outside the home area failing"
+          },
+          "message": {
+            "name": "Message"
+          }
+        }
+      }
+    },
+    "binary_sensor": {
+      "outside_home_area": {
+        "name": "Outside home area",
+        "state_attributes": {
+          "distance_from_place": {
+            "name": "Distance from place"
+          },
+          "travel_radius": {
+            "name": "Home area distance"
+          },
+          "unit": {
+            "name": "Unit"
+          }
+        }
+      },
+      "attack_in_progress": {
+        "name": "Attack in progress"
+      }
+    },
+    "calendar": {
+      "attacks": {
+        "name": "Attacks"
+      }
+    },
+    "button": {
+      "get_dashboard": {
+        "name": "Get dashboard"
+      },
+      "export_csv": {
+        "name": "Export to CSV"
+      },
+      "start_attack": {
+        "name": "I'm having a migraine"
+      }
+    }
+  },
+  "config_subentries": {
+    "person": {
+      "entry_type": "Person",
+      "initiate_flow": {
+        "user": "Add person"
+      },
+      "step": {
+        "user": {
+          "title": "Add a person",
+          "description": "Home readings are used for this person unless their tracker shows them outside the place's home area (set under Configure). Then their device shows weather and air quality readings for where they are, from public online data rounded to about 1 km. With no tracker, or while the tracker is unknown, they're treated as at home. Migraine Barometer only reads what Home Assistant already knows; it never asks the phone or tracker for its location.",
+          "data": {
+            "name": "Name",
+            "person_entity": "Person to follow (recommended)",
+            "device_tracker": "Or a device tracker to follow",
+            "medications": "Medication list",
+            "basics": "Basics",
+            "common_triggers": "Common triggers",
+            "symptom_detail": "Symptom detail",
+            "track_menstrual_cycle": "Track menstrual cycle?",
+            "quiet_start": "Quiet hours start",
+            "quiet_end": "Quiet hours end"
+          },
+          "data_description": {
+            "name": "Must be different from the other people in this place, for example \"Alex\".",
+            "person_entity": "Migraine Barometer follows every tracker this person uses. If one of them would mislead it, such as a work phone left at the office, remove it from the person in Home Assistant, or pick a single device tracker below instead.",
+            "device_tracker": "Use this only if there is no person entity. Leave both empty and this person is always treated as being at the place.",
+            "medications": "Optional. The medications you might log, separated by commas, for example \"Sumatriptan, Excedrin\". You can still log one that isn't on the list.",
+            "basics": "Side of vision affected by aura, headache severity (0-10), nausea, hours of sleep, last meal time, stress (0-10) and notes. The onset, medication, aura end and when the headache eased are always recorded.",
+            "common_triggers": "Yes or no for alcohol, bright light, strong smells, skipped caffeine, screen time and dehydration.",
+            "symptom_detail": "Whether light or sound bothered you, what the aura was like, and where the headache is.",
+            "track_menstrual_cycle": "Adds cycle day and phase to the log. Off unless you turn it on.",
+            "quiet_start": "Check-ins that fall in quiet hours wait until they end. Default 22:00.",
+            "quiet_end": "Default 07:00. Also the time used for \"Slept it off\"."
+          }
+        },
+        "reconfigure": {
+          "title": "Change this person",
+          "data": {
+            "name": "Name",
+            "person_entity": "Person to follow (recommended)",
+            "device_tracker": "Or a device tracker to follow",
+            "medications": "Medication list",
+            "basics": "Basics",
+            "common_triggers": "Common triggers",
+            "symptom_detail": "Symptom detail",
+            "track_menstrual_cycle": "Track menstrual cycle?",
+            "quiet_start": "Quiet hours start",
+            "quiet_end": "Quiet hours end"
+          },
+          "data_description": {
+            "name": "Must be different from the other people in this place, for example \"Alex\".",
+            "person_entity": "Migraine Barometer follows every tracker this person uses. If one of them would mislead it, such as a work phone left at the office, remove it from the person in Home Assistant, or pick a single device tracker below instead.",
+            "device_tracker": "Use this only if there is no person entity. Leave both empty and this person is always treated as being at the place.",
+            "medications": "Optional. The medications you might log, separated by commas, for example \"Sumatriptan, Excedrin\". You can still log one that isn't on the list.",
+            "basics": "Side of vision affected by aura, headache severity (0-10), nausea, hours of sleep, last meal time, stress (0-10) and notes. The onset, medication, aura end and when the headache eased are always recorded.",
+            "common_triggers": "Yes or no for alcohol, bright light, strong smells, skipped caffeine, screen time and dehydration.",
+            "symptom_detail": "Whether light or sound bothered you, what the aura was like, and where the headache is.",
+            "track_menstrual_cycle": "Adds cycle day and phase to the log. Off unless you turn it on.",
+            "quiet_start": "Check-ins that fall in quiet hours wait until they end. Default 22:00.",
+            "quiet_end": "Default 07:00. Also the time used for \"Slept it off\"."
+          },
+          "description": "Home readings are used for this person unless their tracker shows them outside the place's home area (set under Configure). Then their device shows weather and air quality readings for where they are, from public online data rounded to about 1 km. With no tracker, or while the tracker is unknown, they're treated as at home. Migraine Barometer only reads what Home Assistant already knows; it never asks the phone or tracker for its location."
+        }
+      },
+      "error": {
+        "invalid_name": "Enter a name with at least one letter or number.",
+        "name_taken": "Someone in this place already has this name.",
+        "one_tracker": "Pick a person or a device tracker, not both."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    }
+  },
+  "selector": {
+    "unit_temperature": {
+      "options": {
+        "follow_ha": "Follow Home Assistant"
+      }
+    },
+    "unit_pressure": {
+      "options": {
+        "follow_ha": "Follow Home Assistant"
+      }
+    },
+    "unit_wind": {
+      "options": {
+        "follow_ha": "Follow Home Assistant"
+      }
+    },
+    "unit_elevation": {
+      "options": {
+        "follow_ha": "Follow Home Assistant",
+        "m": "Meters (m)",
+        "ft": "Feet (ft)"
+      }
+    },
+    "unit_distance": {
+      "options": {
+        "follow_ha": "Follow Home Assistant",
+        "km": "Kilometers (km)",
+        "mi": "Miles (mi)"
+      }
+    },
+    "lightning_count_mode": {
+      "options": {
+        "auto": "Detect automatically",
+        "running_total": "Running total (only goes up, resets allowed)",
+        "per_update": "Strikes since the last update"
+      }
+    },
+    "aura_side": {
+      "options": {
+        "left": "Left",
+        "right": "Right",
+        "both": "Both sides",
+        "none": "No aura"
+      }
+    },
+    "aura_type": {
+      "options": {
+        "visual": "Visual (zigzags, flashes, blind spots)",
+        "sensory": "Sensory (tingling or numbness)",
+        "speech": "Speech (trouble finding or saying words)"
+      }
+    },
+    "headache_location": {
+      "options": {
+        "left": "Left side",
+        "right": "Right side",
+        "forehead": "Forehead",
+        "temples": "Temples",
+        "behind_eyes": "Behind the eyes",
+        "top": "Top of the head",
+        "back": "Back of the head",
+        "neck": "Neck"
+      }
+    },
+    "cycle_phase": {
+      "options": {
+        "menstrual": "During my period",
+        "follicular": "After my period (follicular)",
+        "ovulation": "Around ovulation",
+        "luteal": "Before my next period (luteal)"
+      }
+    },
+    "entry_status": {
+      "options": {
+        "saved": "Saved",
+        "open": "In progress"
+      }
+    },
+    "check_in_pain": {
+      "options": {
+        "none": "None",
+        "mild": "Mild",
+        "moderate": "Moderate",
+        "severe": "Severe"
+      }
+    },
+    "check_in_function": {
+      "options": {
+        "normal": "Normal",
+        "slowed": "Slowed down",
+        "lie_down": "Had to lie down"
+      }
+    },
+    "check_in_kind": {
+      "options": {
+        "two_hour": "2 hours",
+        "after_dose": "After a dose",
+        "next_day": "Next day",
+        "manual": "Extra"
+      }
+    },
+    "back_to_normal": {
+      "options": {
+        "yes": "Yes",
+        "mostly": "Mostly",
+        "not_yet": "Not yet"
+      }
+    },
+    "end_time_source": {
+      "options": {
+        "user": "Entered by the person",
+        "slept_it_off": "Slept it off"
+      }
+    }
+  },
+  "services": {
+    "start": {
+      "name": "Start attack",
+      "description": "Opens a new entry for a person and records the conditions at onset. A person can have only one open entry. Target the person's \"Attack in progress\" entity.",
+      "fields": {
+        "onset": {
+          "name": "Onset",
+          "description": "When the attack started. Leave empty to use the current time. Can't be in the future."
+        }
+      }
+    },
+    "medication": {
+      "name": "Log medication",
+      "description": "Adds a medication to the open entry. Can be used several times. Target the person's \"Attack in progress\" entity.",
+      "fields": {
+        "name": {
+          "name": "Medication",
+          "description": "A name from the person's medication list, or any other."
+        },
+        "time": {
+          "name": "Time taken",
+          "description": "When it was taken. Leave empty to use the current time. Can be up to 24 hours before the onset, but not in the future."
+        }
+      }
+    },
+    "add_medication": {
+      "name": "Add to medication list",
+      "description": "Adds a medication to the person's list, if it isn't there already (ignoring upper and lower case). Safe during an attack: nothing restarts. Target the person's \"Attack in progress\" entity.",
+      "fields": {
+        "name": {
+          "name": "Medication",
+          "description": "The name to add, up to 100 characters, without commas."
+        }
+      }
+    },
+    "aura_ended": {
+      "name": "Aura ended",
+      "description": "Records when the aura ended in the open entry. Target the person's \"Attack in progress\" entity.",
+      "fields": {
+        "time": {
+          "name": "Time",
+          "description": "When the aura ended. Leave empty to use the current time. Can't be before the onset or in the future."
+        }
+      }
+    },
+    "update": {
+      "name": "Update attack",
+      "description": "Fills in fields of the open entry. Only the field groups turned on for this person are accepted. Target the person's \"Attack in progress\" entity.",
+      "fields": {
+        "aura_side": {
+          "name": "Side of vision affected (aura)",
+          "description": "Which side of your vision the aura was on: left, right, both, or no aura."
+        },
+        "headache_severity": {
+          "name": "Headache severity",
+          "description": "0 (none) to 10 (worst)."
+        },
+        "nausea": {
+          "name": "Nausea",
+          "description": "Whether there was nausea."
+        },
+        "sleep_hours": {
+          "name": "Sleep",
+          "description": "Hours of sleep the night before."
+        },
+        "last_meal": {
+          "name": "Last meal",
+          "description": "When you last ate before the attack. Leave empty to leave it unchanged."
+        },
+        "stress": {
+          "name": "Stress",
+          "description": "0 (none) to 10 (worst)."
+        },
+        "notes": {
+          "name": "Notes",
+          "description": "Anything else worth remembering."
+        },
+        "alcohol": {
+          "name": "Alcohol",
+          "description": "Alcohol in the day before."
+        },
+        "bright_light": {
+          "name": "Bright light",
+          "description": "Exposure to bright or flickering light."
+        },
+        "strong_smells": {
+          "name": "Strong smells",
+          "description": "Exposure to strong smells."
+        },
+        "skipped_caffeine": {
+          "name": "Skipped caffeine",
+          "description": "Less caffeine than usual."
+        },
+        "screen_time": {
+          "name": "Screen time",
+          "description": "A lot of screen time."
+        },
+        "dehydration": {
+          "name": "Dehydration",
+          "description": "Not enough to drink."
+        },
+        "light_sensitivity": {
+          "name": "Light sensitivity",
+          "description": "Light bothered you during the attack."
+        },
+        "sound_sensitivity": {
+          "name": "Sound sensitivity",
+          "description": "Sound bothered you during the attack."
+        },
+        "aura_type": {
+          "name": "Aura type",
+          "description": "What the aura was like; pick one or more."
+        },
+        "headache_location": {
+          "name": "Headache location",
+          "description": "Where the headache is; pick one or more."
+        },
+        "end_time": {
+          "name": "Headache eased",
+          "description": "When the headache became no worse than mild and didn't come back. Can't be before the onset. Leave it empty and it's filled in from check-ins."
+        },
+        "cycle_day": {
+          "name": "Cycle day",
+          "description": "Day of your menstrual cycle; day 1 is the first day of your period."
+        },
+        "cycle_phase": {
+          "name": "Cycle phase",
+          "description": "Where you are in your menstrual cycle, if you know."
+        },
+        "end_time_source": {
+          "name": "Headache eased: how it's known",
+          "description": "\"Slept it off\" with no time given uses the end of the person's quiet hours on the morning after the onset. Without this, a time given here counts as entered by the person."
+        }
+      }
+    },
+    "save": {
+      "name": "Done for now",
+      "description": "Saves the open entry without ending the log: check-ins and doses can still be added until it's concluded. Target the person's \"Attack in progress\" entity."
+    },
+    "discard": {
+      "name": "Discard attack",
+      "description": "Deletes the open entry. Saved entries are never touched. Target the person's \"Attack in progress\" entity."
+    },
+    "edit_entry": {
+      "name": "Edit entry",
+      "description": "Changes a stored entry, open or saved. Only the fields given are changed; the same checks as when logging apply. Target the person's \"Attack in progress\" entity.",
+      "fields": {
+        "entry_id": {
+          "name": "Entry ID",
+          "description": "The entry to change, from List entries or an action's response."
+        },
+        "onset": {
+          "name": "Onset",
+          "description": "When the attack started. Can't be in the future, or after a stored aura end or end time."
+        },
+        "aura_end": {
+          "name": "Aura ended",
+          "description": "When the aura ended. Can't be before the onset or in the future."
+        },
+        "medications": {
+          "name": "Medications",
+          "description": "The full list of medications taken, each with a name and a time (the onset if left out). Times can be up to 24 hours before the onset. Replaces the list already stored."
+        },
+        "clear": {
+          "name": "Clear fields",
+          "description": "Field names to empty, for example notes or aura_end."
+        },
+        "aura_side": {
+          "name": "Side of vision affected (aura)",
+          "description": "Which side of your vision the aura was on: left, right, both, or no aura."
+        },
+        "headache_severity": {
+          "name": "Headache severity",
+          "description": "0 (none) to 10 (worst)."
+        },
+        "nausea": {
+          "name": "Nausea",
+          "description": "Whether there was nausea."
+        },
+        "sleep_hours": {
+          "name": "Sleep",
+          "description": "Hours of sleep the night before."
+        },
+        "last_meal": {
+          "name": "Last meal",
+          "description": "When you last ate before the attack. Leave empty to leave it unchanged."
+        },
+        "stress": {
+          "name": "Stress",
+          "description": "0 (none) to 10 (worst)."
+        },
+        "notes": {
+          "name": "Notes",
+          "description": "Anything else worth remembering."
+        },
+        "alcohol": {
+          "name": "Alcohol",
+          "description": "Alcohol in the day before."
+        },
+        "bright_light": {
+          "name": "Bright light",
+          "description": "Exposure to bright or flickering light."
+        },
+        "strong_smells": {
+          "name": "Strong smells",
+          "description": "Exposure to strong smells."
+        },
+        "skipped_caffeine": {
+          "name": "Skipped caffeine",
+          "description": "Less caffeine than usual."
+        },
+        "screen_time": {
+          "name": "Screen time",
+          "description": "A lot of screen time."
+        },
+        "dehydration": {
+          "name": "Dehydration",
+          "description": "Not enough to drink."
+        },
+        "light_sensitivity": {
+          "name": "Light sensitivity",
+          "description": "Light bothered you during the attack."
+        },
+        "sound_sensitivity": {
+          "name": "Sound sensitivity",
+          "description": "Sound bothered you during the attack."
+        },
+        "aura_type": {
+          "name": "Aura type",
+          "description": "What the aura was like; pick one or more."
+        },
+        "headache_location": {
+          "name": "Headache location",
+          "description": "Where the headache is; pick one or more."
+        },
+        "end_time": {
+          "name": "Headache eased",
+          "description": "When the headache became no worse than mild and didn't come back. Can't be before the onset. Leave it empty and it's filled in from check-ins."
+        },
+        "cycle_day": {
+          "name": "Cycle day",
+          "description": "Day of your menstrual cycle; day 1 is the first day of your period."
+        },
+        "cycle_phase": {
+          "name": "Cycle phase",
+          "description": "Where you are in your menstrual cycle, if you know."
+        },
+        "end_time_source": {
+          "name": "Headache eased: how it's known",
+          "description": "\"Slept it off\" with no time given uses the end of the person's quiet hours on the morning after the onset. Without this, a time given here counts as entered by the person."
+        }
+      }
+    },
+    "add_entry": {
+      "name": "Add past attack",
+      "description": "Adds an attack after the fact, saved straight away. Conditions are recorded only if the onset is within the last hour; otherwise the entry says they were not recorded, and no values are made up. Target the person's \"Attack in progress\" entity.",
+      "fields": {
+        "onset": {
+          "name": "Onset",
+          "description": "When the attack started. Can't be in the future."
+        },
+        "aura_end": {
+          "name": "Aura ended",
+          "description": "When the aura ended. Can't be before the onset or in the future."
+        },
+        "medications": {
+          "name": "Medications",
+          "description": "The full list of medications taken, each with a name and a time (the onset if left out). Times can be up to 24 hours before the onset. Replaces the list already stored."
+        },
+        "aura_side": {
+          "name": "Side of vision affected (aura)",
+          "description": "Which side of your vision the aura was on: left, right, both, or no aura."
+        },
+        "headache_severity": {
+          "name": "Headache severity",
+          "description": "0 (none) to 10 (worst)."
+        },
+        "nausea": {
+          "name": "Nausea",
+          "description": "Whether there was nausea."
+        },
+        "sleep_hours": {
+          "name": "Sleep",
+          "description": "Hours of sleep the night before."
+        },
+        "last_meal": {
+          "name": "Last meal",
+          "description": "When you last ate before the attack. Leave empty to leave it unchanged."
+        },
+        "stress": {
+          "name": "Stress",
+          "description": "0 (none) to 10 (worst)."
+        },
+        "notes": {
+          "name": "Notes",
+          "description": "Anything else worth remembering."
+        },
+        "alcohol": {
+          "name": "Alcohol",
+          "description": "Alcohol in the day before."
+        },
+        "bright_light": {
+          "name": "Bright light",
+          "description": "Exposure to bright or flickering light."
+        },
+        "strong_smells": {
+          "name": "Strong smells",
+          "description": "Exposure to strong smells."
+        },
+        "skipped_caffeine": {
+          "name": "Skipped caffeine",
+          "description": "Less caffeine than usual."
+        },
+        "screen_time": {
+          "name": "Screen time",
+          "description": "A lot of screen time."
+        },
+        "dehydration": {
+          "name": "Dehydration",
+          "description": "Not enough to drink."
+        },
+        "light_sensitivity": {
+          "name": "Light sensitivity",
+          "description": "Light bothered you during the attack."
+        },
+        "sound_sensitivity": {
+          "name": "Sound sensitivity",
+          "description": "Sound bothered you during the attack."
+        },
+        "aura_type": {
+          "name": "Aura type",
+          "description": "What the aura was like; pick one or more."
+        },
+        "headache_location": {
+          "name": "Headache location",
+          "description": "Where the headache is; pick one or more."
+        },
+        "end_time": {
+          "name": "Headache eased",
+          "description": "When the headache became no worse than mild and didn't come back. Can't be before the onset. Leave it empty and it's filled in from check-ins."
+        },
+        "cycle_day": {
+          "name": "Cycle day",
+          "description": "Day of your menstrual cycle; day 1 is the first day of your period."
+        },
+        "cycle_phase": {
+          "name": "Cycle phase",
+          "description": "Where you are in your menstrual cycle, if you know."
+        },
+        "end_time_source": {
+          "name": "Headache eased: how it's known",
+          "description": "\"Slept it off\" with no time given uses the end of the person's quiet hours on the morning after the onset. Without this, a time given here counts as entered by the person."
+        }
+      }
+    },
+    "delete_entry": {
+      "name": "Delete entry",
+      "description": "Permanently removes one entry, open or saved. This can't be undone. Target the person's \"Attack in progress\" entity.",
+      "fields": {
+        "entry_id": {
+          "name": "Entry ID",
+          "description": "The entry to delete, from List entries or an action's response."
+        }
+      }
+    },
+    "list_entries": {
+      "name": "List entries",
+      "description": "Returns entries as response data: ID, person, onset, status, whether conditions were recorded, whether there are notes, and a short summary. Leave People empty for everyone.",
+      "fields": {
+        "people": {
+          "name": "People",
+          "description": "Pick each person's \"Attack in progress\" entity. Leave empty for everyone."
+        },
+        "start": {
+          "name": "From",
+          "description": "First day to include. Leave empty for no limit."
+        },
+        "end": {
+          "name": "To",
+          "description": "Last day to include. Leave empty for no limit."
+        },
+        "status": {
+          "name": "Status",
+          "description": "Only saved entries, or only an attack in progress. Leave empty for both."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "Only the newest this many entries (still listed oldest first). Leave empty for all."
+        }
+      }
+    },
+    "get_dashboard": {
+      "name": "Get dashboard",
+      "description": "Makes the dashboard YAML for the people of this place: one view per person with the Migraine Barometer card, to paste into a new dashboard's raw configuration editor. Install the card first (Marketplace, Dashboard category). It's in the response and in a notification. Leave People empty for everyone.",
+      "fields": {
+        "people": {
+          "name": "People",
+          "description": "Pick each person's \"Attack in progress\" entity. Leave empty for everyone."
+        },
+        "calm_theme": {
+          "name": "Use the Calm colors",
+          "description": "Sets calm: true on each card, so the card uses the Calm navy and amber colors inside itself. No theme to install. Off: the cards follow your Home Assistant theme."
+        }
+      }
+    },
+    "export_csv": {
+      "name": "Export to CSV",
+      "description": "Writes entries to a CSV file in Home Assistant's media folder (migraine_barometer/exports), never to a public web folder. Leave People empty for everyone.",
+      "fields": {
+        "people": {
+          "name": "People",
+          "description": "Pick each person's \"Attack in progress\" entity. Leave empty for everyone."
+        },
+        "start": {
+          "name": "From",
+          "description": "First day to include. Leave empty for no limit."
+        },
+        "end": {
+          "name": "To",
+          "description": "Last day to include. Leave empty for no limit."
+        }
+      }
+    },
+    "conclude": {
+      "name": "Conclude migraine log",
+      "description": "Ends the log of the person's newest entry that isn't concluded yet (an open one is saved too). No more check-ins are asked for. Every entry is concluded by itself 72 hours after its onset. Target the person's \"Attack in progress\" entity."
+    },
+    "check_in": {
+      "name": "Check in",
+      "description": "Records how the person is doing now, on the person's newest entry that isn't concluded. Target the person's \"Attack in progress\" entity.",
+      "fields": {
+        "pain": {
+          "name": "Pain",
+          "description": "How bad the headache is now."
+        },
+        "function": {
+          "name": "Getting on with things",
+          "description": "How well the person can do what they normally do."
+        },
+        "kind": {
+          "name": "Which check-in",
+          "description": "Leave empty for the one that's due now (or an extra check-in if none is due). Give one to add a check-in to an entry concluded in the last 72 hours."
+        },
+        "back_to_normal": {
+          "name": "Back to normal",
+          "description": "Only for the next-day check-in."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Optional, up to 500 characters."
+        }
+      }
+    },
+    "add_dose": {
+      "name": "Add dose",
+      "description": "Adds one medication dose to the person's newest entry that isn't concluded, open or saved, without rewriting the list. Target the person's \"Attack in progress\" entity.",
+      "fields": {
+        "name": {
+          "name": "Medication",
+          "description": "A name from the person's medication list, or any other."
+        },
+        "time": {
+          "name": "Time taken",
+          "description": "Leave empty to use the current time. Can be up to 24 hours before the onset, but not in the future."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_a_person": {
+      "message": "{entity_id} isn't a person's entity from Migraine Barometer. Target the person's \"Attack in progress\" entity."
+    },
+    "one_person": {
+      "message": "Target exactly one person's \"Attack in progress\" entity."
+    },
+    "not_loaded": {
+      "message": "This person's place isn't loaded right now. Check Settings > Devices & services."
+    },
+    "already_open": {
+      "message": "This person already has an attack log open. Tap Done for now or Discard first."
+    },
+    "no_open_entry": {
+      "message": "This person has no attack in progress. Start one first."
+    },
+    "time_in_future": {
+      "message": "The {field} time can't be in the future."
+    },
+    "before_onset": {
+      "message": "The {field} time can't be before the onset."
+    },
+    "medication_too_early": {
+      "message": "A medication time can't be more than {hours} hours before the onset."
+    },
+    "group_off": {
+      "message": "\"{field}\" is in the {group} group, which is turned off for this person. Turn it on under Reconfigure, or leave the field out."
+    },
+    "nothing_to_update": {
+      "message": "Give at least one field to update."
+    },
+    "medication_name_missing": {
+      "message": "Give the medication's name."
+    },
+    "entry_not_found": {
+      "message": "This person has no entry with the ID {entry_id}."
+    },
+    "too_high": {
+      "message": "{value} is too high for {field}: the most is {maximum}."
+    },
+    "too_low": {
+      "message": "{value} is too low for {field}: the least is {minimum}."
+    },
+    "no_media_folder": {
+      "message": "Home Assistant has no media folder set up, so there is nowhere to save the export."
+    },
+    "export_in_www": {
+      "message": "Refusing to save the export: the media folder is inside the public www folder, which anyone can open without signing in."
+    },
+    "too_many_exports": {
+      "message": "Too many exports this second. Try again."
+    },
+    "medication_name_comma": {
+      "message": "A medication's name can't contain a comma: the list is stored with commas between names."
+    },
+    "no_current_entry": {
+      "message": "This person has no migraine log that's still going. Start one first."
+    },
+    "nothing_to_conclude": {
+      "message": "This person has no migraine log left to conclude."
+    },
+    "back_to_normal_next_day_only": {
+      "message": "\"Back to normal\" is only for the next-day check-in."
+    },
+    "end_time_source_without_time": {
+      "message": "Give a Headache eased time, or choose Slept it off."
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "domain": "migraine_barometer",
+  "name": "Migraine Barometer",
+  "after_dependencies": [
+    "recorder"
+  ],
+  "categories": [
+    "health_wellbeing",
+    "weather_alerts.forecasts"
+  ],
+  "codeowners": [
+    "@ZinTheDog"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/ZinTheDog/migraine-barometer",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/ZinTheDog/migraine-barometer/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

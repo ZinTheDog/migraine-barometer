@@ -1,0 +1,95 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "outside_home_area": {
+        "default": "mdi:home-map-marker",
+        "state": {
+          "on": "mdi:map-marker-distance"
+        }
+      },
+      "attack_in_progress": {
+        "default": "mdi:head-flash-outline",
+        "state": {
+          "on": "mdi:head-flash"
+        }
+      }
+    },
+    "sensor": {
+      "last_attack": {
+        "default": "mdi:calendar-clock"
+      },
+      "days_since_last_attack": {
+        "default": "mdi:calendar-range"
+      },
+      "attacks_last_30_days": {
+        "default": "mdi:counter"
+      }
+    },
+    "calendar": {
+      "attacks": {
+        "default": "mdi:calendar-heart"
+      }
+    },
+    "button": {
+      "export_csv": {
+        "default": "mdi:file-delimited-outline"
+      },
+      "start_attack": {
+        "default": "mdi:head-flash-outline"
+      },
+      "get_dashboard": {
+        "default": "mdi:view-dashboard-edit-outline"
+      }
+    }
+  },
+  "services": {
+    "start": {
+      "service": "mdi:head-flash-outline"
+    },
+    "medication": {
+      "service": "mdi:pill"
+    },
+    "add_medication": {
+      "service": "mdi:pill-multiple"
+    },
+    "aura_ended": {
+      "service": "mdi:eye-check-outline"
+    },
+    "update": {
+      "service": "mdi:pencil"
+    },
+    "save": {
+      "service": "mdi:content-save"
+    },
+    "discard": {
+      "service": "mdi:delete-outline"
+    },
+    "edit_entry": {
+      "service": "mdi:pencil-box-outline"
+    },
+    "add_entry": {
+      "service": "mdi:calendar-plus"
+    },
+    "delete_entry": {
+      "service": "mdi:delete-forever-outline"
+    },
+    "list_entries": {
+      "service": "mdi:format-list-bulleted"
+    },
+    "export_csv": {
+      "service": "mdi:file-delimited-outline"
+    },
+    "get_dashboard": {
+      "service": "mdi:view-dashboard-edit-outline"
+    },
+    "conclude": {
+      "service": "mdi:flag-checkered"
+    },
+    "check_in": {
+      "service": "mdi:clipboard-pulse-outline"
+    },
+    "add_dose": {
+      "service": "mdi:pill"
+    }
+  }
+}

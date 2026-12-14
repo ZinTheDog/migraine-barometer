@@ -1,0 +1,565 @@
+# Logging actions. Target the person's "Attack in progress" entity.
+start:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+  fields:
+    onset:
+      selector:
+        datetime:
+medication:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+  fields:
+    name:
+      required: true
+      example: Fakeprofen
+      selector:
+        text:
+    time:
+      selector:
+        datetime:
+add_medication:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+  fields:
+    name:
+      required: true
+      example: Fakeprofen
+      selector:
+        text:
+aura_ended:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+  fields:
+    time:
+      selector:
+        datetime:
+update:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+  fields:
+    aura_side:
+      selector:
+        select:
+          translation_key: aura_side
+          options:
+            - left
+            - right
+            - both
+            - none
+    headache_severity:
+      selector:
+        number:
+          min: 0
+          max: 10
+          mode: slider
+    nausea:
+      selector:
+        boolean:
+    sleep_hours:
+      selector:
+        number:
+          min: 0
+          max: 24
+          step: 0.5
+          unit_of_measurement: h
+          mode: box
+    last_meal:
+      selector:
+        datetime:
+    stress:
+      selector:
+        number:
+          min: 0
+          max: 10
+          mode: slider
+    notes:
+      selector:
+        text:
+          multiline: true
+    alcohol:
+      selector:
+        boolean:
+    bright_light:
+      selector:
+        boolean:
+    strong_smells:
+      selector:
+        boolean:
+    skipped_caffeine:
+      selector:
+        boolean:
+    screen_time:
+      selector:
+        boolean:
+    dehydration:
+      selector:
+        boolean:
+    light_sensitivity:
+      selector:
+        boolean:
+    sound_sensitivity:
+      selector:
+        boolean:
+    aura_type:
+      selector:
+        select:
+          translation_key: aura_type
+          multiple: true
+          options:
+            - visual
+            - sensory
+            - speech
+    headache_location:
+      selector:
+        select:
+          translation_key: headache_location
+          multiple: true
+          options:
+            - left
+            - right
+            - forehead
+            - temples
+            - behind_eyes
+            - top
+            - back
+            - neck
+    end_time:
+      selector:
+        datetime:
+    end_time_source:
+      selector:
+        select:
+          translation_key: end_time_source
+          options:
+            - user
+            - slept_it_off
+    cycle_day:
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box
+    cycle_phase:
+      selector:
+        select:
+          translation_key: cycle_phase
+          options:
+            - menstrual
+            - follicular
+            - ovulation
+            - luteal
+save:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+discard:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+edit_entry:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+  fields:
+    entry_id:
+      required: true
+      selector:
+        text:
+    onset:
+      selector:
+        datetime:
+    aura_end:
+      selector:
+        datetime:
+    medications:
+      example: '[{"name": "Fakeprofen", "time": "2026-12-01 10:30:00"}]'
+      selector:
+        object:
+    clear:
+      selector:
+        text:
+          multiple: true
+    aura_side:
+      selector:
+        select:
+          translation_key: aura_side
+          options:
+            - left
+            - right
+            - both
+            - none
+    headache_severity:
+      selector:
+        number:
+          min: 0
+          max: 10
+          mode: slider
+    nausea:
+      selector:
+        boolean:
+    sleep_hours:
+      selector:
+        number:
+          min: 0
+          max: 24
+          step: 0.5
+          unit_of_measurement: h
+          mode: box
+    last_meal:
+      selector:
+        datetime:
+    stress:
+      selector:
+        number:
+          min: 0
+          max: 10
+          mode: slider
+    notes:
+      selector:
+        text:
+          multiline: true
+    alcohol:
+      selector:
+        boolean:
+    bright_light:
+      selector:
+        boolean:
+    strong_smells:
+      selector:
+        boolean:
+    skipped_caffeine:
+      selector:
+        boolean:
+    screen_time:
+      selector:
+        boolean:
+    dehydration:
+      selector:
+        boolean:
+    light_sensitivity:
+      selector:
+        boolean:
+    sound_sensitivity:
+      selector:
+        boolean:
+    aura_type:
+      selector:
+        select:
+          translation_key: aura_type
+          multiple: true
+          options:
+            - visual
+            - sensory
+            - speech
+    headache_location:
+      selector:
+        select:
+          translation_key: headache_location
+          multiple: true
+          options:
+            - left
+            - right
+            - forehead
+            - temples
+            - behind_eyes
+            - top
+            - back
+            - neck
+    end_time:
+      selector:
+        datetime:
+    end_time_source:
+      selector:
+        select:
+          translation_key: end_time_source
+          options:
+            - user
+            - slept_it_off
+    cycle_day:
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box
+    cycle_phase:
+      selector:
+        select:
+          translation_key: cycle_phase
+          options:
+            - menstrual
+            - follicular
+            - ovulation
+            - luteal
+add_entry:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+  fields:
+    onset:
+      required: true
+      selector:
+        datetime:
+    aura_end:
+      selector:
+        datetime:
+    medications:
+      example: '[{"name": "Fakeprofen", "time": "2026-12-01 10:30:00"}]'
+      selector:
+        object:
+    aura_side:
+      selector:
+        select:
+          translation_key: aura_side
+          options:
+            - left
+            - right
+            - both
+            - none
+    headache_severity:
+      selector:
+        number:
+          min: 0
+          max: 10
+          mode: slider
+    nausea:
+      selector:
+        boolean:
+    sleep_hours:
+      selector:
+        number:
+          min: 0
+          max: 24
+          step: 0.5
+          unit_of_measurement: h
+          mode: box
+    last_meal:
+      selector:
+        datetime:
+    stress:
+      selector:
+        number:
+          min: 0
+          max: 10
+          mode: slider
+    notes:
+      selector:
+        text:
+          multiline: true
+    alcohol:
+      selector:
+        boolean:
+    bright_light:
+      selector:
+        boolean:
+    strong_smells:
+      selector:
+        boolean:
+    skipped_caffeine:
+      selector:
+        boolean:
+    screen_time:
+      selector:
+        boolean:
+    dehydration:
+      selector:
+        boolean:
+    light_sensitivity:
+      selector:
+        boolean:
+    sound_sensitivity:
+      selector:
+        boolean:
+    aura_type:
+      selector:
+        select:
+          translation_key: aura_type
+          multiple: true
+          options:
+            - visual
+            - sensory
+            - speech
+    headache_location:
+      selector:
+        select:
+          translation_key: headache_location
+          multiple: true
+          options:
+            - left
+            - right
+            - forehead
+            - temples
+            - behind_eyes
+            - top
+            - back
+            - neck
+    end_time:
+      selector:
+        datetime:
+    end_time_source:
+      selector:
+        select:
+          translation_key: end_time_source
+          options:
+            - user
+            - slept_it_off
+    cycle_day:
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box
+    cycle_phase:
+      selector:
+        select:
+          translation_key: cycle_phase
+          options:
+            - menstrual
+            - follicular
+            - ovulation
+            - luteal
+delete_entry:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+  fields:
+    entry_id:
+      required: true
+      selector:
+        text:
+list_entries:
+  fields:
+    people:
+      selector:
+        entity:
+          multiple: true
+          filter:
+            integration: migraine_barometer
+            domain: binary_sensor
+    start:
+      selector:
+        date:
+    end:
+      selector:
+        date:
+    status:
+      selector:
+        select:
+          options:
+            - saved
+            - open
+          translation_key: entry_status
+    limit:
+      selector:
+        number:
+          min: 1
+          max: 10000
+          mode: box
+get_dashboard:
+  fields:
+    people:
+      selector:
+        entity:
+          multiple: true
+          filter:
+            integration: migraine_barometer
+            domain: binary_sensor
+    calm_theme:
+      default: false
+      selector:
+        boolean:
+export_csv:
+  fields:
+    people:
+      selector:
+        entity:
+          multiple: true
+          filter:
+            integration: migraine_barometer
+            domain: binary_sensor
+    start:
+      selector:
+        date:
+    end:
+      selector:
+        date:
+conclude:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+check_in:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+  fields:
+    pain:
+      required: true
+      selector:
+        select:
+          translation_key: check_in_pain
+          options:
+            - none
+            - mild
+            - moderate
+            - severe
+    function:
+      required: true
+      selector:
+        select:
+          translation_key: check_in_function
+          options:
+            - normal
+            - slowed
+            - lie_down
+    kind:
+      selector:
+        select:
+          translation_key: check_in_kind
+          options:
+            - two_hour
+            - after_dose
+            - next_day
+            - manual
+    back_to_normal:
+      selector:
+        select:
+          translation_key: back_to_normal
+          options:
+            - "yes"
+            - mostly
+            - not_yet
+    note:
+      selector:
+        text:
+          multiline: true
+add_dose:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+  fields:
+    name:
+      required: true
+      example: Fakeprofen
+      selector:
+        text:
+    time:
+      selector:
+        datetime:

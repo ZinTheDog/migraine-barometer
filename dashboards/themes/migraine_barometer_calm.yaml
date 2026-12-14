@@ -1,0 +1,45 @@
+# Migraine Barometer Calm: a dim theme for logging during an attack.
+# Dark navy, soft blue and amber, as in the logo; text 15 % larger.
+# Install: copy this file into the "themes" folder next to
+# configuration.yaml, with this in configuration.yaml:
+#   frontend:
+#     themes: !include_dir_merge_named themes
+# then restart Home Assistant (or run the frontend.reload_themes action).
+Migraine Barometer Calm:
+  # Text: 14 px body text becomes about 16 px.
+  ha-font-size-scale: "1.15"
+  # Small and extra-small text (secondary lines, values like "0 d") are
+  # set directly, so they're not much smaller than body text.
+  ha-font-size-s: "15px"
+  ha-font-size-xs: "13px"
+  # Logo colours: navy #1F3A5F, soft blue #8FB6E0, amber #F2A93B.
+  primary-color: "#8FB6E0"
+  accent-color: "#F2A93B"
+  primary-background-color: "#0B1626"
+  secondary-background-color: "#12223A"
+  card-background-color: "#15284A"
+  ha-card-background: "#15284A"
+  ha-card-border-radius: "18px"
+  ha-card-border-color: "#1F3A5F"
+  primary-text-color: "#D4DEEA"
+  secondary-text-color: "#9AAEC4"
+  disabled-text-color: "#5C7290"
+  divider-color: "#1F3A5F"
+  app-header-background-color: "#0B1626"
+  app-header-text-color: "#D4DEEA"
+  sidebar-background-color: "#0B1626"
+  sidebar-text-color: "#D4DEEA"
+  sidebar-icon-color: "#8FB6E0"
+  sidebar-selected-icon-color: "#F2A93B"
+  sidebar-selected-text-color: "#F2A93B"
+  state-icon-color: "#8FB6E0"
+  state-active-color: "#F2A93B"
+  state-icon-active-color: "#F2A93B"
+  input-fill-color: "#12223A"
+  input-ink-color: "#D4DEEA"
+  input-label-ink-color: "#9AAEC4"
+
+# Used only by the big "I'm having a migraine" button (its card's
+# "theme:"), to make that one icon amber. Not meant as a whole theme.
+Migraine Barometer Calm amber icon:
+  state-icon-color: "#F2A93B"

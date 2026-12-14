@@ -1,0 +1,11 @@
+title: Migraine
+views:
+- title: Alex
+  path: alex
+  type: sections
+  max_columns: 1
+  sections:
+  - type: grid
+    cards:
+    - type: custom:migraine-barometer-log-card
+      person: binary_sensor.alex_attack_in_progress
