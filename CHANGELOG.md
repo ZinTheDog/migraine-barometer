@@ -5,6 +5,12 @@ What changed for someone using Migraine Barometer, newest first.
 > This is an early release. Settings, entities and the dashboard can still
 > change between 0.x versions. Your logged attacks are kept.
 
+## 0.1.1
+- **CSV exports open correctly in Excel.** The file now starts with a UTF-8
+  marker, so units such as °C and μg/m³, and anything typed with accents,
+  no longer show as garbled characters like "Â°C". Column names are
+  unchanged.
+
 ## 0.1.0
 The first public release. Use it with
 [Migraine Barometer Cards](https://github.com/ZinTheDog/migraine-barometer-cards)
