@@ -317,7 +317,9 @@ async def async_write(
         for number in range(1, 100):
             path = folder / (name if number == 1 else name.replace(".csv", f"_{number}.csv"))
             try:
-                with path.open("x", encoding="utf-8", newline="") as file:
+                # utf-8-sig starts the file with a byte order mark, so
+                # Excel reads it as UTF-8 (°C, μg/m³ and typed notes).
+                with path.open("x", encoding="utf-8-sig", newline="") as file:
                     file.write(text)
             except FileExistsError:
                 continue

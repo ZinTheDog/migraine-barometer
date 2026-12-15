@@ -226,7 +226,7 @@ async def test_medication_before_the_onset(
     await act(hass, "save")
 
     response = await act(hass, "export_csv", target=None)
-    rows = list(csv.DictReader((media / response["file"]).open(encoding="utf-8")))
+    rows = list(csv.DictReader((media / response["file"]).open(encoding="utf-8-sig")))
     assert [row["medications"] for row in rows] == [
         "Testamol 2026-02-27T12:00:00+00:00",
         "Fakeprofen 2026-03-01T09:00:00+00:00",
@@ -416,7 +416,7 @@ async def test_export_one_person(
         "rows": 1,
     }
     path = media / response["file"]
-    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    rows = list(csv.DictReader(path.open(encoding="utf-8-sig")))
     (row,) = rows
     assert row["person"] == "Alex"
     assert row["travelling"] == "True"
@@ -424,7 +424,7 @@ async def test_export_one_person(
     assert row["pressure source"]
     assert row["lightning_strikes source"] == "Measured only at the place"
     assert row["medications"].startswith("Fakeprofen ")
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")
     assert "latitude" not in text and "-33.46" not in text  # never coordinates
 
 
@@ -448,7 +448,7 @@ async def test_removed_persons_entries_are_kept_and_labelled(
     assert [e["person"] for e in listed] == ["(removed person)", "Jordan"]
     assert listed[0]["summary"] == "Severity 4/10"
     response = await act(hass, "export_csv", target=None)
-    rows = list(csv.DictReader((media / response["file"]).open(encoding="utf-8")))
+    rows = list(csv.DictReader((media / response["file"]).open(encoding="utf-8-sig")))
     assert [row["person"] for row in rows] == ["(removed person)", "Jordan"]
 
 
@@ -458,7 +458,7 @@ async def test_export_columns_are_stable(
     """The documented columns, in order. New ones may only be added at the end."""
     await place(hass)
     response = await act(hass, "export_csv", target=None)
-    header = (media / response["file"]).read_text(encoding="utf-8").splitlines()[0]
+    header = (media / response["file"]).read_text(encoding="utf-8-sig").splitlines()[0]
     columns = header.split(",")
     assert response["file"].endswith("_everyone.csv")
     assert columns[:8] == [
@@ -544,3 +544,21 @@ async def test_export_is_never_under_www(hass: HomeAssistant, tmp_path: Path) ->
     folder = media_folder(hass)
     assert (tmp_path / "www") not in folder.parents
     assert folder == (tmp_path / "media" / "migraine_barometer" / "exports").resolve()
+
+
+async def test_export_file_starts_with_utf8_marker(hass, tmp_path):
+    """Excel needs the byte order mark to read the units (°C, μg/m³) and
+    typed notes as UTF-8; the first column name must still read cleanly."""
+    from custom_components.migraine_barometer.export import (
+        COLUMNS,
+        async_write,
+    )
+
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    path = await async_write(hass, [], {}, None)
+    raw = path.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")
+    assert raw.count(b"\xef\xbb\xbf") == 1
+    header = path.read_text(encoding="utf-8-sig").splitlines()[0]
+    assert header.split(",")[0] == COLUMNS[0]
+    assert "temperature (°C)" in header

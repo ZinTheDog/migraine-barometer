@@ -93,7 +93,8 @@ async def test_signed_in_user_gets_a_working_link(
     assert response.status == HTTPStatus.OK
     assert response.headers["Content-Disposition"].startswith("attachment;")
     assert response.headers["Cache-Control"] == "no-store"
-    assert (await response.text()).startswith("entry_id,person,status,onset")
+    # The download keeps the UTF-8 marker that Excel needs.
+    assert (await response.text()).startswith("\ufeffentry_id,person,status,onset")
 
 
 async def test_export_button_link(
