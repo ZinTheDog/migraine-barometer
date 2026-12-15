@@ -138,8 +138,7 @@ For a problem, attach the diagnostics file (**Settings > Devices & services >
 Migraine Barometer > ⋮ > Download diagnostics**). Issues are public, so
 please don't post your CSV export or anything else about your health.
 
-Bug reports and ideas are the best way to help. Please don't send code (pull
-requests) for now.
+Bug reports and ideas are the best way to help.
 
 ## The research behind it
 
