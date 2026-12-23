@@ -19,7 +19,7 @@ Uses only Home Assistant's own authenticated web mechanisms:
   file name; anything else (other folders, "..", other file types) is
   "not found". The dashboard address serves only
   migraine_barometer_dashboard.yaml from its own folder in the media
-  folder (0.0.23).
+  folder.
 - When the link expires, the notification is replaced by one without the
   link (unless it was dismissed or a newer one replaced it).
 """
@@ -259,7 +259,7 @@ class ExportDownloadView(HomeAssistantView):
 
 
 class DashboardDownloadView(HomeAssistantView):
-    """Serves the dashboard YAML to a signed-in user (0.0.23)."""
+    """Serves the dashboard YAML to a signed-in user."""
 
     url = DASHBOARD_URL_PREFIX + "/{name}"
     name = "api:migraine_barometer:dashboard"

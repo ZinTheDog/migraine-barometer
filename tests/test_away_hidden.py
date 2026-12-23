@@ -1,6 +1,6 @@
-"""A person's away readings are hidden by default (0.0.29), not disabled.
+"""A person's away readings are hidden by default, not disabled.
 
-New installs register them hidden; installs from 0.0.28 or earlier hide
+New installs register them hidden; entries from before version 2.2 hide
 them once on upgrade; a user's choice is never overridden. All names and
 values are made up.
 """
@@ -20,7 +20,7 @@ from .conftest import NOW, person, set_fake_home, setup_place
 
 ALEX = "person.alex"
 DOMAIN = "migraine_barometer"
-AWAY_KEYS = [description.key for description in AWAY_DESCRIPTIONS]
+AWAY_KEYS = [d.key for d in AWAY_DESCRIPTIONS if not d.snapshot_only]
 HIDDEN = er.RegistryEntryHider.INTEGRATION
 
 
@@ -45,7 +45,7 @@ def is_away(entity: er.RegistryEntry, person_id: str) -> bool:
 async def test_new_install_hides_away_readings_only(
     hass: HomeAssistant, frozen, mock_open_meteo
 ) -> None:
-    """23 hidden, still enabled and updating; the 10 core entities and the
+    """17 hidden, still enabled and updating; the 12 core entities and the
     place's entities stay visible."""
     await hass.config.async_set_time_zone("UTC")
     hass.states.async_set(ALEX, "home")
@@ -56,7 +56,7 @@ async def test_new_install_hides_away_readings_only(
     entities = person_entities(hass, entry, person_id)
     away = [e for e in entities if is_away(e, person_id)]
     core = [e for e in entities if not is_away(e, person_id)]
-    assert len(away) == 23 and len(core) == 10
+    assert len(away) == 17 and len(core) == 12
     for e in away:
         assert e.hidden_by is HIDDEN, e.entity_id
         assert e.disabled_by is None, e.entity_id
@@ -73,7 +73,7 @@ async def test_new_install_hides_away_readings_only(
 
 
 async def upgrade_entry(hass: HomeAssistant) -> tuple[MockConfigEntry, str, dict[str, str]]:
-    """An entry from 0.0.28 (version 2.1) whose entities are registered
+    """An entry of version 2.1 whose entities are registered
     visible, one away reading already hidden by the user."""
     await set_fake_home(hass)
     await hass.config.async_set_time_zone("UTC")

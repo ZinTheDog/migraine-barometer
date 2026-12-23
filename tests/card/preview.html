@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forecast card preview (synthetic data)</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 12px; background: #f4f4f4; color: #111; }
+  body.dark { background: #111; color: #eee; --card-background-color: #1c1c1c; --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --divider-color: rgba(225,225,225,0.12); }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(var(--w, 344px), 1fr)); }
+  .grid > div { width: var(--w, 344px); max-width: 100%; }
+  h1 { font-size: 18px; }
+  h3 { font-size: 14px; margin: 0 0 4px; }
+</style>
+</head>
+<body>
+<h1>Forecast card preview: synthetic data, no Home Assistant needed</h1>
+<p>Mock replies for each level. Nothing here talks to Home Assistant or the internet. Icons don't show outside Home Assistant.</p>
+<div class="controls">
+  <label><input type="checkbox" id="dark"> Dark page</label>
+  <label>Width <select id="width"><option>320</option><option selected>344</option><option>360</option><option>500</option><option>760</option><option>800</option></select> px</label>
+</div>
+<div class="grid" id="grid"></div>
+<script type="module">
+import "../../custom_components/migraine_barometer/www/migraine-barometer-cards.js";
+
+const pad = (n) => String(n).padStart(2, "0");
+const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const days = [0, 1, 2].map((i) => iso(new Date(Date.now() + i * 86400000)));
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const TEXT = { typical: "Typical", notable: "Notable", very_notable: "Very notable" };
+const fall = (i, v) => ({ group: "pressure", kind: v <= -10 ? "fall_10_or_more" : "fall_more_than_5", value: v, unit: "hPa", from_day: days[i], to_day: days[i + 1] || days[i], basis: ["kimoto_2011", "portt_2026"], text: "Pressure falls." });
+
+function day(i, label, reasons, change, notCompared = []) {
+  return {
+    date: days[i], pressure_mean: 1010, pressure_change: -1, pressure_change_to_next: change,
+    gust_max: 38 + i * 9, temperature_min: 2 + i, temperature_max: 9 + i, temperature_mean: 6,
+    score: {
+      points: reasons.length, label, label_text: label === null ? "Not enough data to compare" : TEXT[label],
+      default_label: label, groups: reasons.map((r) => ({ group: r.group, points: 1 })),
+      groups_not_compared: notCompared, reasons,
+      label_frequency: label ? { typical: 0.62, notable: 0.25, very_notable: 0.08, days: 300, years: 10, groups: ["pressure"] } : null,
+    },
+  };
+}
+function reply(today) {
+  const hourly = [];
+  for (let h = 0; h <= 72; h += 1) hourly.push({ time: new Date(Date.now() + h * 3600000).toISOString(), pressure: 1014 - h * 0.15 - (h > 20 && h < 40 ? 4 : 0), gust: 15 + ((h * 7) % 30) });
+  return {
+    scope: "person", name: "Alex", forecast_time: new Date().toISOString(), stale: false, location: "home",
+    history_status: "ready", source: "Open-Meteo", units: { pressure: "hPa", speed: "km/h", temperature: "°C" },
+    days: [today, day(1, "notable", [fall(1, -7)], -7), day(2, "typical", [], 1.5, [{ group: "air_quality", why: "no_air_quality_data" }])],
+    hourly, stage: { stage: "learning", attacks: 8, attacks_compared: 8, start_after: 6, target: 24, learning_enabled: true, strength: "subtle" },
+    patterns: [{ group: "pressure", attacks_with: 3, attacks_compared: 8, usual_share: 0.12, direction: "more" }],
+    history: { status: "ready", years: 10 }, unavailable_reason: null,
+  };
+}
+const MOCKS = {
+  "Level 1 (typical)": reply(day(0, "typical", [], 0.3)),
+  "Level 2 (notable)": reply(day(0, "notable", [fall(0, -6)], -6)),
+  "Level 3 (very notable)": reply(day(0, "very_notable", [fall(0, -12), { group: "temperature", kind: "unusually_cold_winter", value: -8, unit: "°C", day: days[0] }, { group: "air_quality", kind: "ozone_high", day: days[0] }], -12)),
+  "Not enough data": reply(day(0, null, [], null, [{ group: "pressure", why: "no_next_day" }])),
+};
+MOCKS["Level 2, °F"] = (() => {
+  const r = structuredClone(MOCKS["Level 2 (notable)"]);
+  r.units = { pressure: "inHg", speed: "mph", temperature: "°F" };
+  r.days.forEach((d, i) => Object.assign(d, { temperature_max: 50, temperature_min: 42 + i * 3, gust_max: 24 + i * 6, pressure_change_to_next: -0.18 }));
+  return r;
+})();
+// A reply with the older label keys gets the same words.
+MOCKS["Level 3, old keys"] = (() => {
+  const r = structuredClone(MOCKS["Level 3 (very notable)"]);
+  r.days.forEach((d) => {
+    d.score.label = { notable: "more_unsettled", very_notable: "most_unsettled" }[d.score.label] || d.score.label;
+    d.score.label_text = "Old server words";
+  });
+  return r;
+})();
+const CARDS = [
+  ["Level 1 (typical)", {}], ["Level 2 (notable)", {}], ["Level 3 (very notable)", {}], ["Not enough data", {}],
+  ["Level 3 (very notable)", { calm: true }], ["Level 2 (notable)", { show_score: false }], ["Level 3 (very notable)", { view: "full" }], ["Level 2, °F", {}], ["Level 3, old keys", {}],
+];
+function hassFor(name) {
+  return {
+    locale: { language: "en", time_format: "language", time_zone: "local" }, config: { time_zone: zone },
+    entities: { "binary_sensor.alex": { platform: "migraine_barometer" } },
+    callWS: async () => structuredClone(MOCKS[name]),
+    connection: { subscribeMessage: async () => () => {}, addEventListener() {}, removeEventListener() {} },
+  };
+}
+const grid = document.getElementById("grid");
+for (const [name, extra] of CARDS) {
+  const box = document.createElement("div");
+  const config = { entity: "binary_sensor.alex", ...extra };
+  box.innerHTML = `<h3>${name} ${JSON.stringify(extra)}</h3>`;
+  const card = document.createElement("migraine-barometer-forecast-card");
+  card.setConfig(config);
+  box.append(card);
+  grid.append(box);
+  card.hass = hassFor(name);
+}
+document.getElementById("dark").addEventListener("change", (e) => document.body.classList.toggle("dark", e.target.checked));
+document.getElementById("width").addEventListener("change", (e) => grid.style.setProperty("--w", `${e.target.value}px`));
+</script>
+</body>
+</html>

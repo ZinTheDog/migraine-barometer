@@ -26,9 +26,10 @@ It's written for a general reader.
   and sometimes **point in opposite directions** for different people.
 - Attempts to **predict** an individual's attacks from the weather or from
   daily triggers have scored **close to chance**.
-- So Migraine Barometer **records and shows** the conditions around each
-  attack instead of issuing warnings based on fixed thresholds. Your own
-  log is what can show whether, and how, the weather matters for you.
+- So Migraine Barometer **records** the conditions around each attack and
+  **describes** how unusual the coming weather is, instead of warning you
+  about an attack. Your own log is what can show whether, and how, the
+  weather matters for you.
 
 ---
 
@@ -100,6 +101,12 @@ be confirmed, this page says so rather than filling one in.
   with an odds ratio of **1.06** (1.04–1.07) on the same day. In
   **summer**, a day 10 °C warmer went with **1.09** (1.05–1.13) on the
   same day, then with lower odds for the next three days.
+- **Cold winter days: the studies conflict.** Portt 2026 found a small
+  same-day link with colder winter days, but Mukamal 2009 found higher
+  temperatures, not lower, in the 24 hours before severe headache visits.
+  So the forecast card's score gives unusual winter cold **no weight by
+  default** and lets it count only when a person's own log supports it.
+  Unusual warmth counts in any season (see the score section below).
 
 ### Humidity
 - Humidity is studied often, but **Li et al. 2025 found no significant
@@ -180,7 +187,7 @@ than for pressure alone.
 
 ---
 
-## Why the integration records and shows, instead of warning
+## Why the integration describes the weather, instead of warning
 Given those findings, a built-in warning such as "pressure is dropping,
 expect a migraine" would be wrong for most people most of the time. So
 Migraine Barometer:
@@ -192,9 +199,9 @@ Migraine Barometer:
 - **shows** them, and lets you **export** your log with the conditions,
   so you (and, if you choose, your doctor) can look for your own
   pattern;
-- gives **no risk score and no alerts** in this version. Alerts are
-  planned for later, and the plan is that any threshold will either cite
-  the study it comes from or come from your own log, and say which.
+- **describes** the days ahead with a score for how unusual the weather and
+  air look, which is not a chance of a migraine (see the next section);
+- gives **no alerts** in this version.
 
 Even a published cut-off doesn't fit everyone. Kimoto 2011's **fall of
 more than 5 hPa** in the daily mean pressure, from one day to the next,
@@ -202,9 +209,70 @@ applied only to people who described themselves as weather-sensitive.
 
 ---
 
+## How the forecast card's score works
+The forecast card gives each day a number from **0 to 10** and a label:
+below 2 **Typical**, 2 up to 4 **Notable**, 4 and above **Very notable**.
+It describes how out of the ordinary the weather and air look; it is not a
+chance of a migraine. The weights and cut-offs are **our judgement**, not
+from a study, and may change in a later version.
+
+**Why unusual for the place, not a fixed number of hPa.** The same fall
+means different things in different climates: one that comes with every
+passing front on a stormy coast can be rare somewhere with settled weather.
+So most signs are compared with the place's own past weather for the same
+time of year (the same calendar day ±15 days, over 10 years; air quality has
+about 10 years in Europe and fewer elsewhere). A sign
+scores nothing below a set percentile of those days and rises in a
+straight line to its full weight at a higher one:
+
+| Sign | Full weight | Scores from → full at |
+|---|---|---|
+| Biggest 6 h pressure fall | 3.5 | 80th → 99th percentile |
+| Sharp 3 h pressure fall | 1 | 2 hPa → 4 hPa (the same everywhere) |
+| Fall in daily mean pressure to the next day (Kimoto 2011's measure) | 1.5 | 85th → 99th percentile |
+| Very large 24 h rise, only from about 20 hPa (Portt 2026) | 1.5 | 97th → 99.8th percentile of rises |
+| Unusual warmth for the time of year, any season | 1.25 | 80th → 99th percentile of daily mean temperature |
+| Air quality: the higher of the ozone rank (two days before) and the NO₂ rank (the day before) | 1.25 | rank 0.80 → 0.99 |
+| Unusual winter cold | 0, unless your log supports it | 20th → 1st percentile |
+
+Sunlight is recorded with each attack but doesn't count.
+
+**Today and the next two days.** Today's 3 h and 6 h falls use the hours
+just measured (your own sensor, or Pressure where you are) together with
+the forecast for the rest of the day; the next two days use the hourly
+forecast. Without past weather (a travel spot, or before the download
+finishes) the pressure signs use rough fixed steps instead (a 6 h fall of
+3 to 7 hPa, a daily fall of 5 to 12 hPa, a rise of 20 to 30 hPa), warmth and
+air quality don't count, and the reasons say there was nothing to compare
+with.
+
+**What the reasons say.** Every reason is plain words with the actual
+amount, for example "Air pressure is forecast to fall about 6.0 hPa in 6
+hours tomorrow, unusual for December here". "Rare" replaces "unusual"
+when a sign is more than halfway up its ramp. They never predict
+anything, and never show a location.
+
+**Learning from your log.** From 6 compared attacks (you can choose a higher
+number, use Subtle or Moderate strength, or turn it off),
+each sign's weight is multiplied by a small factor fitted to how often
+that sign came on the days your attacks started, compared with your other
+days that month. Attacks that started while you were travelling aren't
+used. Subtle allows 0.75 to 1.25 times the weight, Moderate 0.5 to 1.5.
+Before that, the card can already show the plain counts ("2 of your 4
+attacks came on days with an unusual 6 hour fall"), which change
+nothing.
+
+**What it can't tell you.** Studies that tried to forecast attacks from
+weather or daily triggers did little better than chance, and this score isn't
+an exception to that. It's there to describe the weather clearly. Its default
+weights are the same for everyone, and only your own log changes them for
+you.
+
+---
+
 ## How each measure maps to the research
 
-| What the integration shows | Window | Research basis |
+| What the integration records | Window | Research basis |
 |---|---|---|
 | Pressure change | 24 hours | Portt 2026 (the change since the same time yesterday; drops of 10–20 hPa and rises of 20 hPa or more, same day); Kimoto 2011 (a fall of more than 5 hPa between daily means, the day after the headache day; weather-sensitive group only); Li 2025 (small pooled effect, odds ratio 1.07) |
 | Pressure change | 3, 6, 12, 48 hours | None directly: Portt 2026 measured 24-hour changes. These windows are the integration's choice, not taken from a study. |
@@ -212,9 +280,11 @@ applied only to people who described themselves as weather-sensitive.
 | Forecast pressure change | next 24 hours | Kimoto 2011 (a fall of more than 5 hPa from the headache day to the next, weather-sensitive group only) |
 | Pressure (sea level) | now | Okuma 2015 (low absolute pressure, 6–10 hPa below 1013 hPa) |
 | Surface pressure, its 24-hour change; elevation; elevation change from home | now, 24 hours | Arngrim 2016, indirectly (low oxygen); tracked, no threshold |
+| Pressure where you are, and its changes | now, 3 to 48 hours | None directly: the surface pressure at each person's own spot, including the change from travelling. The windows are the integration's choice. |
 | Temperature, its change and range | now, 24 hours | Li 2025 (odds ratio 1.15); Portt 2026 (colder winter days and warmer summer days, same day) |
 | Humidity | now | Li 2025 (no significant pooled effect); kept for completeness |
 | Highest wind gust | 24 hours | No study cited; commonly reported |
+| Sunlight: hours of sunshine and average brightness | 24 hours | No study cited; recorded with each attack, never scored |
 | NO₂ | now | Portt 2026 (one day later); Szyszkowicz 2009 (men's headache visits, warm season, same day) |
 | Ozone | now | Portt 2026 (one and two days later). Szyszkowicz 2009 didn't study ozone. |
 | PM2.5 | now | Weak, mixed evidence: only Szyszkowicz 2009 (women's emergency visits, cold season, 2 days later). Portt 2026 found no link. |
@@ -232,7 +302,10 @@ Two settings that look like research numbers but aren't:
 ## What Migraine Barometer doesn't claim
 - It doesn't claim the weather **causes** your migraines, or that it
   matters for you at all. For many people it may not.
-- It doesn't **predict** attacks, and shows no risk level.
+- It doesn't **predict** attacks. The forecast score and its labels describe
+  the weather and air, not your risk.
+- The score **hasn't been shown** to tell attack days from other days, and the
+  research above gives no reason to expect that it would do so well.
 - The research findings are **averages across groups**. They don't tell
   you your personal risk.
 - A pattern in your own log is an **observation**, not proof: a handful of
@@ -263,8 +336,9 @@ useful and less misleading.
    other. A big pressure change at most of your attacks means little if
    big changes happen on most days where you live. Researchers do this by
    comparing each attack with the same person's other days in the same
-   month (a "case-crossover" design). A planned later version will do
-   this for you.
+   month (a "case-crossover" design). The Forecast card does a simple
+   version of this for the signs in its score, under "What your log shows
+   so far".
 4. **Wait for enough attacks.** A couple of dozen attacks can show only
    large effects. Small ones, like those in the studies above, need far
    more data than one person usually has.
@@ -347,10 +421,10 @@ the papers' titles.
 | Li et al. 2019 | Li W, Bertisch SM, Mostofsky E, Buettner C, Mittleman MA. Weather, ambient air pollution, and risk of migraine headache onset among patients with migraine. *Environment International*. 2019;132:105100. doi:[10.1016/j.envint.2019.105100](https://doi.org/10.1016/j.envint.2019.105100) | 98 people, Greater Boston, about 45 days each: higher humidity with onset in the warm season; ozone and carbon monoxide possibly in the cold season; no pressure result in the abstract |
 | Li et al. 2025 | Li S, Liu Q, Ma M, Fang J, He L. Association between weather conditions and migraine: a systematic review and meta-analysis. *Journal of Neurology*. 2025;272(5):346. doi:[10.1007/s00415-025-13078-0](https://doi.org/10.1007/s00415-025-13078-0) | Pooled odds ratios: temperature 1.15, pressure 1.07, humidity not significant; NO₂ 1.08, ozone 1.12, PM2.5 1.04 |
 | Mukamal et al. 2009 | Mukamal KJ, Wellenius GA, Suh HH, Mittleman MA. Weather and air pollution as triggers of severe headaches. *Neurology*. 2009;72(10):922–927. doi:[10.1212/01.wnl.0000344152.56020.94](https://doi.org/10.1212/01.wnl.0000344152.56020.94) | 7,054 emergency headache visits (case-crossover): higher temperature in the previous 24 h, OR 1.075 per 5 °C; lower pressure only for non-migraine headaches (48–72 h before); no clear link with pollutants |
-| Okuma et al. 2015 | Okuma H, Okuma Y, Kitagawa Y. Examination of fluctuations in atmospheric pressure related to migraine. *SpringerPlus*. 2015;4:790. doi:[10.1186/s40064-015-1592-4](https://doi.org/10.1186/s40064-015-1592-4) | 34 people during a typhoon: most attacks at 6–10 hPa below 1013 hPa. Not cited for aura (the paper contradicts itself on it) |
+| Okuma et al. 2015 | Okuma H, Okuma Y, Kitagawa Y. Examination of fluctuations in atmospheric pressure related to migraine. *SpringerPlus*. 2015;4:790. doi:10.1186/s40064-015-1592-4 ([PubMed](https://pubmed.ncbi.nlm.nih.gov/26702379/)) | 34 people during a typhoon: most attacks at 6–10 hPa below 1013 hPa. Not cited for aura (the paper contradicts itself on it) |
 | Peris et al. 2017 | Peris F, Donoghue S, Torres F, Mian A, Wöber C. Towards improved migraine management: determining potential trigger factors in individual patients. *Cephalalgia*. 2017;37(5):452–463. doi:[10.1177/0333102416649761](https://doi.org/10.1177/0333102416649761) | 326 people's 90-day diaries, each analyzed alone: on average four factors linked per person; profiles unique in 85 % of those with at least one link |
 | Portt et al. 2026 | Portt AE, Gasparrini A, Ge E, Lay C, Chen H, Smith PM. Weather, air pollution, and migraine: a case-time series analysis examining environmental exposures and transient health outcomes recorded via smartphone application. *Environmental Epidemiology*. 2026;10(3):e475. doi:[10.1097/EE9.0000000000000475](https://doi.org/10.1097/EE9.0000000000000475) | 7,418 people, Ontario 2017–2019; pressure change = today's 07:00 value minus yesterday's, non-linear: same-day links with drops of 10–20 hPa and rises of 20 hPa or more, and over 0–3 days a peak at a drop of about 20 hPa (OR roughly 1.2, read from a figure). NO₂ per 10 ppb OR 1.06 a day later; ozone 1.05 a day later and 1.03 two days later; 10 °C colder in winter 1.06 and 10 °C warmer in summer 1.09, same day; no association with PM2.5. Overall associations 2–9 % higher odds |
-| Szyszkowicz et al. 2009 | Szyszkowicz M, Kaplan GG, Grafstein E, Rowe BH. Emergency department visits for migraine and headache: a multi-city study. *International Journal of Occupational Medicine and Environmental Health*. 2009;22(3):235–242. doi:[10.2478/v10001-009-0024-5](https://doi.org/10.2478/v10001-009-0024-5) | Emergency visits: PM2.5 (cold season, 2-day lag) and SO₂ (warm season) in women's migraine visits; NO₂ (warm season, same day) in men's headache visits. No ozone |
+| Szyszkowicz et al. 2009 | Szyszkowicz M, Kaplan GG, Grafstein E, Rowe BH. Emergency department visits for migraine and headache: a multi-city study. *International Journal of Occupational Medicine and Environmental Health*. 2009;22(3):235–242. doi:10.2478/v10001-009-0024-5 ([PubMed](https://pubmed.ncbi.nlm.nih.gov/19819836/)) | Emergency visits: PM2.5 (cold season, 2-day lag) and SO₂ (warm season) in women's migraine visits; NO₂ (warm season, same day) in men's headache visits. No ozone |
 | Zebenholzer et al. 2011 | Zebenholzer K, Rudel E, Frantal S, Brannath W, Schmidt K, Wöber-Bingöl C, Wöber C. Migraine and weather: a prospective diary-based analysis. *Cephalalgia*. 2011;31(4):391–400. doi:[10.1177/0333102410385580](https://doi.org/10.1177/0333102410385580) | 238 people's 90-day diaries, Vienna: 11 weather measures and their day-to-day changes; no finding survived correction for multiple testing; weather's influence called small and questionable |
 
 ## What this page couldn't check

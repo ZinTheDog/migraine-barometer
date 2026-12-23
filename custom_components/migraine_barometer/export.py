@@ -11,6 +11,9 @@ renamed or reordered (COLUMNS below). Times are local,
 ISO 8601 with the UTC offset. Snapshot values are metric, with the unit
 in the header. Coordinates are never exported, even for entries made
 while travelling.
+
+Free text (TEXT_COLUMNS) that a spreadsheet would run as a formula gets a
+leading apostrophe, so it opens as text. Numbers are never changed.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ from .log import local_iso, summary
 from .log_fields import FIELDS, TIME
 
 EXPORT_FOLDER: Final = Path("migraine_barometer", "exports")
-# The dashboard YAML for downloading (0.0.23): one file, replaced each time.
+# The dashboard YAML for downloading: one file, replaced each time.
 DASHBOARD_FOLDER: Final = Path("migraine_barometer", "dashboard")
 DASHBOARD_FILE: Final = "migraine_barometer_dashboard.yaml"
 # Entries of a person who was removed from the place are kept (deleting
@@ -139,7 +142,7 @@ COLUMNS: Final = (
     "lightning_strikes source",
     "lightning_closest source",
     "lightning_window_hours source",
-    # 0.0.30: concluding, Headache eased's source, and check-ins.
+    # Concluding, Headache eased's source, and check-ins.
     "concluded_at",
     "concluded_by",
     "end_time_source",
@@ -150,6 +153,24 @@ COLUMNS: Final = (
     "back_to_normal_next_day",
     "checkins_count",
     "checkins",
+    # 0.2: sunlight over the 24 hours before the snapshot.
+    "sunshine_24h (h)",
+    "shortwave_radiation_24h (W/m²)",
+    "sunshine_24h source",
+    "shortwave_radiation_24h source",
+    # 0.2: pressure where the person was, across travel.
+    "pressure_where_you_are (hPa)",
+    "pressure_where_you_are_change_3h (hPa)",
+    "pressure_where_you_are_change_6h (hPa)",
+    "pressure_where_you_are_change_12h (hPa)",
+    "pressure_where_you_are_change_24h (hPa)",
+    "pressure_where_you_are_change_48h (hPa)",
+    "pressure_where_you_are source",
+    "pressure_where_you_are_change_3h source",
+    "pressure_where_you_are_change_6h source",
+    "pressure_where_you_are_change_12h source",
+    "pressure_where_you_are_change_24h source",
+    "pressure_where_you_are_change_48h source",
 )
 # Header of each snapshot value's column, by its key in the stored
 # snapshot: the key and the unit it's stored in (always metric). Its
@@ -182,7 +203,39 @@ VALUE_HEADERS: Final = {
     "lightning_strikes": "lightning_strikes",
     "lightning_closest": "lightning_closest (km)",
     "lightning_window_hours": "lightning_window_hours (h)",
+    "sunshine_24h": "sunshine_24h (h)",
+    "shortwave_radiation_24h": "shortwave_radiation_24h (W/m²)",
+    "pressure_where_you_are": "pressure_where_you_are (hPa)",
+    "pressure_where_you_are_change_3h": "pressure_where_you_are_change_3h (hPa)",
+    "pressure_where_you_are_change_6h": "pressure_where_you_are_change_6h (hPa)",
+    "pressure_where_you_are_change_12h": "pressure_where_you_are_change_12h (hPa)",
+    "pressure_where_you_are_change_24h": "pressure_where_you_are_change_24h (hPa)",
+    "pressure_where_you_are_change_48h": "pressure_where_you_are_change_48h (hPa)",
 }
+
+
+# The columns that can hold text someone typed, here or elsewhere in Home
+# Assistant (a zone's or a sensor's name). Everything else is an ID, a
+# time, a number, yes/no, a choice from a fixed list or JSON.
+# tests/test_bug_hunt_fixes.py fails if a new column is on neither side.
+TEXT_COLUMNS: Final = frozenset(
+    {
+        "person",
+        "medications",
+        "notes",
+        "summary",
+        "snapshot_reason",
+        "location",
+        *(f"{key} source" for key in VALUE_HEADERS),
+    }
+)
+# A cell starting with one of these is run as a formula by Excel, Google
+# Sheets or LibreOffice; the last four are their full-width forms.
+FORMULA_STARTS: Final = ("=", "+", "-", "@", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+# These on their own can also start a new cell or a formula.
+CONTROL_STARTS: Final = ("\t", "\r", "\n")
+# Invisible characters str.lstrip() doesn't count as spaces.
+INVISIBLE: Final = "\ufeff\u200b"
 
 
 def media_folder(hass: HomeAssistant, subfolder: Path = EXPORT_FOLDER) -> Path:
@@ -206,6 +259,17 @@ def _local(value: str | None) -> str:
     return local_iso(value) or ""
 
 
+def safe_text(text: str) -> str:
+    """Text that can't start a formula: with a leading apostrophe, which
+    makes a spreadsheet treat the cell as text, if it could."""
+    start = text
+    while (stripped := start.lstrip().lstrip(INVISIBLE)) != start:
+        start = stripped
+    if text.startswith(CONTROL_STARTS) or start.startswith(FORMULA_STARTS):
+        return f"'{text}"
+    return text
+
+
 def _cell(value: Any) -> str:
     if value is None:
         return ""
@@ -226,7 +290,10 @@ def _row(entry: dict[str, Any], names: dict[str, str]) -> list[str]:
         "onset": _local(entry["onset"]),
         "aura_end": _local(entry.get("aura_end")),
         "medications": "; ".join(
-            f"{item['name']} {_local(item['time'])}" for item in entry["medications"]
+            # Each name, not just the first: "; " separates the columns
+            # for spreadsheets in many countries.
+            f"{safe_text(item['name'])} {_local(item['time'])}"
+            for item in entry["medications"]
         ),
         "created": _local(entry["created"]),
         "updated": _local(entry["updated"]),
@@ -248,7 +315,10 @@ def _row(entry: dict[str, Any], names: dict[str, str]) -> list[str]:
         cells[column] = _cell(value.get("value"))
         cells[f"{key} source"] = _cell(value.get("source") or value.get("reason"))
     cells.update(_checkin_cells(entry))
-    return [cells[column] for column in COLUMNS]
+    return [
+        safe_text(cells[column]) if column in TEXT_COLUMNS else cells[column]
+        for column in COLUMNS
+    ]
 
 
 def _last_of(entry: dict[str, Any], kind: str) -> dict[str, Any]:

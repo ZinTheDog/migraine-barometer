@@ -6,7 +6,7 @@ from typing import Final
 DOMAIN: Final = "migraine_barometer"
 
 # Place (config entry) data keys. Step 1 asks only for a name; the zone is
-# fixed to zone.home in 0.1 but stored so more places can be added later.
+# fixed to zone.home for now but stored so more places can be added later.
 CONF_ZONE: Final = "zone"
 HOME_ZONE: Final = "zone.home"
 DEFAULT_PLACE_NAME: Final = "Home"
@@ -16,7 +16,7 @@ SUBENTRY_TYPE_PERSON: Final = "person"
 CONF_PERSON_ENTITY: Final = "person_entity"
 CONF_DEVICE_TRACKER: Final = "device_tracker"
 
-# Version 1 entries (0.0.2 and earlier) were one entry per person with this key.
+# Version 1 entries were one entry per person with this key.
 LEGACY_CONF_TRACKED_ENTITY: Final = "tracked_entity"
 
 # Location sensor value when a tracker says "not_home" (in no zone).
@@ -81,4 +81,21 @@ OPEN_METEO_AQ_ATTRIBUTION: Final = (
 
 # Open-Meteo services (one pool and request each).
 SERVICE_WEATHER: Final = "weather"
+
+# Sent (with the place's entry ID) when any of its Open-Meteo data, its
+# history for the forecast card, or a person's travel status changes, so
+# the card's forecast subscription can check whether to push.
+SIGNAL_FORECAST_CHANGED: Final = f"{DOMAIN}_forecast_changed"
+
+# Learning from a person's log.
+CONF_LEARN: Final = "learn_from_log"
+CONF_LEARN_START: Final = "learn_start_after"
+CONF_LEARN_STRENGTH: Final = "learn_strength"
+DEFAULT_LEARN: Final = True
+DEFAULT_LEARN_START: Final = 6
+LEARN_START_MIN: Final = 6
+LEARN_START_MAX: Final = 50
+STRENGTH_SUBTLE: Final = "subtle"
+STRENGTH_MODERATE: Final = "moderate"
+DEFAULT_LEARN_STRENGTH: Final = STRENGTH_SUBTLE
 SERVICE_AIR_QUALITY: Final = "air_quality"

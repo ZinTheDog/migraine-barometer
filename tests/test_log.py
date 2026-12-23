@@ -313,7 +313,7 @@ async def test_snapshot_while_travelling(hass: HomeAssistant, frozen, mock_open_
     assert isinstance(snapshot["distance_km"], int)
     values = snapshot["values"]
     shown = hass.states.get("sensor.alex_away_pressure")
-    # Hidden by default since 0.0.29; the snapshot still captures it.
+    # Hidden by default; the snapshot still captures it.
     hidden = er.async_get(hass).async_get("sensor.alex_away_pressure").hidden_by
     assert hidden is er.RegistryEntryHider.INTEGRATION
     assert values["pressure"]["value"] == pytest.approx(float(shown.state))
@@ -421,7 +421,7 @@ async def test_counters_come_from_saved_entries(
 async def test_end_time_is_core_for_everyone(
     hass: HomeAssistant, frozen, mock_open_meteo
 ) -> None:
-    """Attack over (end_time) works with every optional group off (0.0.26)."""
+    """Attack over (end_time) works with every optional group off."""
     entry = await place_with_alex(
         hass, basics=False, common_triggers=False, symptom_detail=False
     )
@@ -448,7 +448,7 @@ async def test_end_time_is_core_for_everyone(
 async def test_two_people_attacks_never_interfere(
     hass: HomeAssistant, frozen, mock_open_meteo
 ) -> None:
-    """Two open attacks at once, each logged and saved on its own."""
+    """Two people with an open attack each, logged and saved on their own."""
     await hass.config.async_set_time_zone("UTC")
     hass.states.async_set(ALEX, "home")
     entry = await setup_place(

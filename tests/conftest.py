@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
+from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
 from homeassistant.core import HomeAssistant
 
 from custom_components.migraine_barometer.open_meteo import (
@@ -48,6 +50,34 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     return
 
 
+@pytest.fixture(autouse=True)
+def no_history_download(request):
+    """The forecast card's history download is off unless a test asks for
+    it (mark it with @pytest.mark.history), so other tests' request counts
+    stay as they were."""
+    if request.node.get_closest_marker("history"):
+        yield
+        return
+    with patch(
+        "custom_components.migraine_barometer.climate_history.ClimateHistory.async_start"
+    ):
+        yield
+
+
+@pytest.fixture
+def hass(hass: HomeAssistant) -> HomeAssistant:
+    """Home Assistant with a stand-in for its frontend.
+
+    The integration needs the frontend to add its cards to. The real one is
+    a big separate package that the tests don't install; all they need is
+    its list of scripts. The cards are checked by hand in a real Home
+    Assistant.
+    """
+    hass.data[DATA_EXTRA_MODULE_URL] = UrlManager(lambda change, url: None, [])
+    hass.config.components.add("frontend")
+    return hass
+
+
 async def set_fake_home(hass: HomeAssistant) -> None:
     """Put the test Home Assistant at a made-up location.
 
@@ -74,6 +104,8 @@ def open_meteo_payload(
             "temperature_2m": "°C",
             "relative_humidity_2m": "%",
             "wind_gusts_10m": "km/h",
+            "sunshine_duration": "s",
+            "shortwave_radiation": "W/m²",
         },
         "hourly": {
             "time": [start + h * 3600 for h in hours],
@@ -82,6 +114,14 @@ def open_meteo_payload(
             "temperature_2m": [BASE_C + SLOPE_C_PER_HOUR * h for h in hours],
             "relative_humidity_2m": [70 for _ in hours],
             "wind_gusts_10m": [GUSTS.get(h, 20.0) for h in hours],
+            # Sunshine: 1800 s in each of the 12 hours ending 06:00-17:00
+            # UTC (6 h a day); radiation 200 W/m² then, 0 otherwise.
+            "sunshine_duration": [
+                1800.0 if 6 <= (start // 3600 + h) % 24 <= 17 else 0.0 for h in hours
+            ],
+            "shortwave_radiation": [
+                200.0 if 6 <= (start // 3600 + h) % 24 <= 17 else 0.0 for h in hours
+            ],
         },
     }
     payload.update(overrides)
@@ -167,3 +207,10 @@ async def setup_place(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     return entry
+
+
+def place_value(hass: HomeAssistant, measure: str, name: str) -> float | None:
+    """A value the place works out, such as a pressure window that's saved
+    with each attack but isn't an entity."""
+    entry = hass.config_entries.async_entries("migraine_barometer")[0]
+    return entry.runtime_data.weather.data.value(measure, name)

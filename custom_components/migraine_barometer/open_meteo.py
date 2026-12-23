@@ -1,7 +1,10 @@
-"""Minimal client for two Open-Meteo services (https://open-meteo.com).
+"""Minimal client for Open-Meteo's services (https://open-meteo.com).
 
-- Forecast API: weather (pressure, temperature, humidity, gusts).
+- Forecast API: weather (pressure, temperature, humidity, gusts), plus
+  sunshine and solar radiation for the attack snapshot (0.2).
 - Air Quality API: PM2.5, nitrogen dioxide and ozone (CAMS models).
+- Historical Weather API (ERA5) and the Air Quality API's archive: the
+  past years the forecast card compares with (climate_history.py, 0.2).
 
 Open-Meteo is free and needs no account or key. Each request sends only
 rounded coordinates and the list of values wanted; nothing about the user.
@@ -11,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from json import JSONDecodeError
 import math
 from typing import Any
 
@@ -19,12 +23,15 @@ import aiohttp
 from homeassistant.const import (
     PERCENTAGE,
     UnitOfDensity,
+    UnitOfIrradiance,
     UnitOfPressure,
     UnitOfSpeed,
     UnitOfTemperature,
+    UnitOfTime,
 )
 from homeassistant.util.unit_conversion import (
     BaseUnitConverter,
+    DurationConverter,
     NitrogenDioxideConcentrationConverter,
     OzoneConcentrationConverter,
     PressureConverter,
@@ -36,13 +43,18 @@ from .windows import Series
 
 API_URL = "https://api.open-meteo.com/v1/forecast"
 AIR_QUALITY_API_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
+ARCHIVE_API_URL = "https://archive-api.open-meteo.com/v1/archive"
 REQUEST_TIMEOUT = 15  # seconds
 AIR_QUALITY_TIMEOUT = 10  # seconds
+HISTORY_TIMEOUT = 60  # seconds: a year of data per request
 
-# Two days back and two ahead: the 48 h windows and the next-24 h forecast
+# Two days back and five ahead: the 48 h windows and the next-24 h forecast
 # change work from the first request, without waiting to collect history.
+# Days are GMT days, so five are needed for the forecast card's third local
+# day to have its whole next day in any time zone (up to 12 hours west of
+# Greenwich, the fourth local day ends at noon GMT on the fifth day).
 PAST_DAYS = 2
-FORECAST_DAYS = 2
+FORECAST_DAYS = 5
 
 # Hourly variables requested, with the unit we convert each one to. The
 # response says which unit it used; we read that and convert, never assume.
@@ -56,9 +68,34 @@ HOURLY_VARIABLES: Variables = {
     "wind_gusts_10m": (UnitOfSpeed.KILOMETERS_PER_HOUR, SpeedConverter),
 }
 
-# Air quality: two days back for the previous-day averages, one ahead.
-AIR_QUALITY_PAST_DAYS = 2
-AIR_QUALITY_FORECAST_DAYS = 1
+# Asked for in the same request, but optional: if Open-Meteo leaves one out,
+# the rest of the answer is still used. Sunlight for the attack snapshot:
+# sunshine duration (time with sunshine in the hour before each time,
+# converted to hours) and
+# shortwave radiation (the mean solar radiation over that hour).
+OPTIONAL_HOURLY_VARIABLES: Variables = {
+    "sunshine_duration": (UnitOfTime.HOURS, DurationConverter),
+    "shortwave_radiation": (UnitOfIrradiance.WATTS_PER_SQUARE_METER, None),
+}
+
+# Daily history from the Historical Weather API, for the forecast card's
+# "usual for the time of year".
+HISTORY_DAILY_VARIABLES: Variables = {
+    "temperature_2m_mean": (UnitOfTemperature.CELSIUS, TemperatureConverter),
+    "pressure_msl_mean": (UnitOfPressure.HPA, PressureConverter),
+}
+# ...and hourly sea-level pressure in the same request, for the usual
+# 3 h and 6 h falls and 24 h rises.
+HISTORY_HOURLY_VARIABLES: Variables = {
+    "pressure_msl": (UnitOfPressure.HPA, PressureConverter),
+}
+
+# Air quality: three days back, so the forecast card has whole local days
+# for yesterday and the day before even west of Greenwich (requests use
+# GMT days), and 4 ahead (the service offers up to 7), so the day after
+# tomorrow has its day before.
+AIR_QUALITY_PAST_DAYS = 3
+AIR_QUALITY_FORECAST_DAYS = 4
 AIR_QUALITY_VARIABLES: Variables = {
     "pm2_5": (UnitOfDensity.MICROGRAMS_PER_CUBIC_METER, None),
     "nitrogen_dioxide": (
@@ -66,6 +103,10 @@ AIR_QUALITY_VARIABLES: Variables = {
         NitrogenDioxideConcentrationConverter,
     ),
     "ozone": (UnitOfDensity.MICROGRAMS_PER_CUBIC_METER, OzoneConcentrationConverter),
+}
+# The air-quality history the forecast card's score needs: NO2 and ozone.
+HISTORY_AIR_QUALITY_VARIABLES: Variables = {
+    key: AIR_QUALITY_VARIABLES[key] for key in ("nitrogen_dioxide", "ozone")
 }
 
 
@@ -131,7 +172,7 @@ class OpenMeteoClient:
         params = {
             "latitude": f"{round_coordinate(latitude):.2f}",
             "longitude": f"{round_coordinate(longitude):.2f}",
-            "hourly": ",".join(HOURLY_VARIABLES),
+            "hourly": ",".join([*HOURLY_VARIABLES, *OPTIONAL_HOURLY_VARIABLES]),
             "past_days": str(PAST_DAYS),
             "forecast_days": str(FORECAST_DAYS),
             "temperature_unit": "celsius",
@@ -140,7 +181,51 @@ class OpenMeteoClient:
             "timeformat": "unixtime",
         }
         payload = await self._async_get(API_URL, params, REQUEST_TIMEOUT)
-        return parse_response(payload)
+        return parse_response(payload, optional=OPTIONAL_HOURLY_VARIABLES)
+
+    async def async_get_history(
+        self, latitude: float, longitude: float, start: str, end: str
+    ) -> dict[str, list[tuple[float, float | None]]]:
+        """Daily mean temperature and sea-level pressure, and hourly
+        sea-level pressure, from the ERA5 archive, from start to end
+        (dates, YYYY-MM-DD). Days are the place's
+        local calendar days: timezone=auto makes Open-Meteo work the zone
+        out from the rounded location already sent, so nothing more leaves
+        the house."""
+        params = {
+            "latitude": f"{round_coordinate(latitude):.2f}",
+            "longitude": f"{round_coordinate(longitude):.2f}",
+            "start_date": start,
+            "end_date": end,
+            "daily": ",".join(HISTORY_DAILY_VARIABLES),
+            "hourly": ",".join(HISTORY_HOURLY_VARIABLES),
+            "temperature_unit": "celsius",
+            "timezone": "auto",
+            "timeformat": "unixtime",
+        }
+        payload = await self._async_get(ARCHIVE_API_URL, params, HISTORY_TIMEOUT)
+        return {
+            **parse_series(payload, "daily", HISTORY_DAILY_VARIABLES),
+            **parse_series(payload, "hourly", HISTORY_HOURLY_VARIABLES),
+        }
+
+    async def async_get_air_quality_history(
+        self, latitude: float, longitude: float, start: str, end: str
+    ) -> dict[str, list[tuple[float, float | None]]]:
+        """Hourly NO2 and ozone from the Air Quality API's archive, from
+        start to end (local dates, timezone=auto as above). Hours it has no
+        data for are None."""
+        params = {
+            "latitude": f"{round_coordinate(latitude):.2f}",
+            "longitude": f"{round_coordinate(longitude):.2f}",
+            "start_date": start,
+            "end_date": end,
+            "hourly": ",".join(HISTORY_AIR_QUALITY_VARIABLES),
+            "timezone": "auto",
+            "timeformat": "unixtime",
+        }
+        payload = await self._async_get(AIR_QUALITY_API_URL, params, HISTORY_TIMEOUT)
+        return parse_series(payload, "hourly", HISTORY_AIR_QUALITY_VARIABLES)
 
     async def async_get_air_quality(
         self, latitude: float, longitude: float
@@ -169,6 +254,14 @@ class OpenMeteoClient:
             ) as response:
                 response.raise_for_status()
                 return await response.json()
+        except (aiohttp.ContentTypeError, JSONDecodeError):
+            # Answered, but not by Open-Meteo's API: a sign-in page or a
+            # proxy, say. ContentTypeError is a ClientResponseError with
+            # status 200, so it has to be caught before those. An HTTP
+            # error with a web page as its body never gets this far.
+            raise OpenMeteoError(
+                "Open-Meteo's answer wasn't JSON", "Answer wasn't JSON"
+            ) from None
         except aiohttp.ClientResponseError as err:
             # Only the status: the error's own text holds the request URL,
             # and with it the (rounded) location, which never goes in logs.
@@ -192,7 +285,9 @@ class OpenMeteoClient:
 
 
 def parse_response(
-    payload: Any, variables: Variables = HOURLY_VARIABLES
+    payload: Any,
+    variables: Variables = HOURLY_VARIABLES,
+    optional: Variables | None = None,
 ) -> OpenMeteoForecast:
     """Turn an Open-Meteo JSON response into series, checking units.
 
@@ -201,7 +296,7 @@ def parse_response(
     later instead of logging an unexpected error.
     """
     try:
-        return _parse(payload, variables)
+        return _parse(payload, variables, optional or {})
     except OpenMeteoError:
         raise
     except (AttributeError, KeyError, TypeError, ValueError) as err:
@@ -218,7 +313,63 @@ def _number(value: Any, convert: Callable[[float], float]) -> float | None:
     return convert(number) if math.isfinite(number) else None
 
 
-def _parse(payload: Any, variables: Variables) -> OpenMeteoForecast:
+def _converter(
+    variable: str, unit: Any, target_unit: str, converter: type[BaseUnitConverter] | None
+) -> Callable[[float], float]:
+    """Convert from the unit Open-Meteo says it used; never assume it."""
+    if converter is None:
+        if unit != target_unit:
+            raise OpenMeteoError(f"Unexpected unit {unit!r} for {variable}")
+        return float
+    if unit not in converter.VALID_UNITS:
+        raise OpenMeteoError(f"Unexpected unit {unit!r} for {variable}")
+    return converter.converter_factory(unit, target_unit)
+
+
+def _points(
+    block: dict[str, Any],
+    units: dict[str, Any],
+    times: list[float],
+    variable: str,
+    target: tuple[str, type[BaseUnitConverter] | None],
+) -> tuple[tuple[float, float | None], ...] | None:
+    """One variable's (time, value) points, or None if it's missing."""
+    raw = block.get(variable)
+    if not isinstance(raw, list) or len(raw) != len(times):
+        return None
+    convert = _converter(variable, normalize_unit(units.get(variable)), *target)
+    return tuple(
+        (when, _number(value, convert)) for when, value in zip(times, raw, strict=True)
+    )
+
+
+def parse_series(
+    payload: Any, block_name: str, variables: Variables
+) -> dict[str, list[tuple[float, float | None]]]:
+    """A history answer's points per variable ("daily" or "hourly"
+    block), checking units like parse_response."""
+    try:
+        block = payload[block_name]
+        units = payload[f"{block_name}_units"]
+        times = [float(t) for t in block["time"]]
+        result: dict[str, list[tuple[float, float | None]]] = {}
+        for variable, target in variables.items():
+            points = _points(block, units, times, variable, target)
+            if points is None:
+                raise OpenMeteoError(f"Open-Meteo sent no usable {variable} data")
+            result[variable] = list(points)
+    except OpenMeteoError:
+        raise
+    except (AttributeError, KeyError, TypeError, ValueError) as err:
+        raise OpenMeteoError(
+            f"Unexpected Open-Meteo response ({type(err).__name__})"
+        ) from None
+    return result
+
+
+def _parse(
+    payload: Any, variables: Variables, optional: Variables
+) -> OpenMeteoForecast:
     try:
         hourly = payload["hourly"]
         units = payload["hourly_units"]
@@ -227,27 +378,18 @@ def _parse(payload: Any, variables: Variables) -> OpenMeteoForecast:
         raise OpenMeteoError(f"Unexpected Open-Meteo response: {err}") from err
 
     series: dict[str, Series] = {}
-    for variable, (target_unit, converter) in variables.items():
-        raw = hourly.get(variable)
-        unit = normalize_unit(units.get(variable))
-        if not isinstance(raw, list) or len(raw) != len(times):
+    for variable, target in variables.items():
+        points = _points(hourly, units, times, variable, target)
+        if points is None:
             raise OpenMeteoError(f"Open-Meteo sent no usable {variable} data")
-        if converter is None:
-            if unit != target_unit:
-                raise OpenMeteoError(f"Unexpected unit {unit!r} for {variable}")
-            convert: Callable[[float], float] = float
-        else:
-            if unit not in converter.VALID_UNITS:
-                raise OpenMeteoError(f"Unexpected unit {unit!r} for {variable}")
-            convert = converter.converter_factory(unit, target_unit)
-
-        series[variable] = Series(
-            points=tuple(
-                (when, _number(value, convert))
-                for when, value in zip(times, raw, strict=True)
-            ),
-            interpolate=True,
-        )
+        series[variable] = Series(points=points, interpolate=True)
+    for variable, target in optional.items():
+        try:
+            points = _points(hourly, units, times, variable, target)
+        except OpenMeteoError:
+            points = None  # an unexpected unit: leave this one out
+        if points is not None:
+            series[variable] = Series(points=points, interpolate=True)
     elevation = payload.get("elevation")
     return OpenMeteoForecast(
         hourly=series,

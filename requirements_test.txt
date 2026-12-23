@@ -2,3 +2,7 @@
 # 0.13.375 is the newest release; it pins homeassistant==2026.10.4.
 # No release pinning 2026.12.0 existed on PyPI as of 2026-12-06.
 pytest-homeassistant-custom-component==0.13.375
+# habluetooth 10.x (2026-12-20) removed recover_adapter, which the package
+# above patches in every test's setup, so all tests fail with it. Remove this
+# pin once a newer pytest-homeassistant-custom-component supports 10.x.
+habluetooth==9.0.0

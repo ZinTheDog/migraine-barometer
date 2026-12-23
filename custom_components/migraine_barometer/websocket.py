@@ -1,6 +1,6 @@
 """Websocket commands for the custom card.
 
-Three read-only commands, added alongside the actions (0.0.25):
+Read-only commands, alongside the actions:
 
 - migraine_barometer/people: each person's settings and the fields of
   their enabled groups, from log_fields.py.
@@ -8,10 +8,11 @@ Three read-only commands, added alongside the actions (0.0.25):
 - migraine_barometer/subscribe: a push naming the entry IDs whenever a
   person's log changes.
 
-All changes still go through the actions. Like the actions, any signed-in
-user may call these (no require_admin): Home Assistant has no per-user
-permissions for an integration, so any signed-in user can read every
-person's entries, as with list_entries.
+All changes still go through the actions. Like list_entries, these need
+Home Assistant's read permission for the person's "Attack in progress"
+entity (for a place, the entity asked about), not an admin. Every ordinary
+account has it for everyone, read-only accounts included, so any signed-in
+user can read every person's entries.
 
 They never return coordinates or the conditions snapshot's values; only
 whether conditions were recorded.
@@ -23,9 +24,10 @@ from typing import Any, Final
 
 import voluptuous as vol
 
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import (
     config_validation as cv,
     device_registry as dr,
@@ -43,7 +45,8 @@ from .checkins import (
     next_check_in,
     quiet_hours,
 )
-from .const import DOMAIN, SUBENTRY_TYPE_PERSON
+from .const import DOMAIN, SIGNAL_FORECAST_CHANGED, SUBENTRY_TYPE_PERSON
+from .forecast_api import forecast_reply, forecast_state
 from .log import SIGNAL_LOG_CHANGED, conditions, local_iso, summary
 from .log_fields import (
     FIELDS,
@@ -52,7 +55,7 @@ from .log_fields import (
     enabled_groups,
     medication_list,
 )
-from .services import _loaded, _people_of
+from .services import _loaded, _people_of, may
 
 ATTACK_KEY: Final = "attack_in_progress"
 
@@ -68,13 +71,20 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_people)
     websocket_api.async_register_command(hass, ws_entry)
     websocket_api.async_register_command(hass, ws_subscribe)
+    websocket_api.async_register_command(hass, ws_forecast)
+    websocket_api.async_register_command(hass, ws_subscribe_forecast)
 
 
-def _person_of(hass: HomeAssistant, entity_id: str) -> tuple[Any, str]:
+def _person_of(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, entity_id: str
+) -> tuple[Any, str]:
     """The loaded place and person sub-entry ID for one of a person's
     entities. Raises ServiceValidationError with the same keys as the
-    actions (not_a_person, not_loaded)."""
+    actions (not_a_person, not_loaded), and Unauthorized (Home Assistant
+    sends the card its usual "unauthorized") if the user may not read them."""
     ((entry_id, person),) = _people_of(hass, {entity_id})
+    if not may(hass, connection.user, person, POLICY_READ):
+        raise Unauthorized(entity_id=entity_id, permission=POLICY_READ)
     return _loaded(hass, entry_id), person
 
 
@@ -120,6 +130,11 @@ def _person_info(
         "device_id": device.id if device else None,
         "attack_entity": attack_entity,
         "medications": medication_list(settings),
+        # 2: the actions take a request_id, add_dose an entry_id, and edits a
+        # request_updated. Older versions refuse what they don't know.
+        "request_ids": 2,
+        # start concludes a saved attack in the same step.
+        "one_at_a_time": True,
         "groups": {group: group in groups for group in GROUPS},
         "fields": [field.metadata() for field in FIELDS if field.group in groups],
         CONF_QUIET_START: quiet[0].strftime("%H:%M"),
@@ -133,7 +148,7 @@ def _due(due: Any, entry_id: str) -> dict[str, Any] | None:
 
 
 def check_in_state(log: Any, person: str, quiet: Quiet) -> dict[str, Any]:
-    """The person's newest entry that isn't concluded, and its check-ins:
+    """The person's entry that isn't concluded, and its check-ins:
     the one due now and the next one (each {entry_id, kind, due_at}, or
     None)."""
     current = log.current_entry(person)
@@ -152,12 +167,14 @@ def check_in_state(log: Any, person: str, quiet: Quiet) -> dict[str, Any]:
 def ws_people(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Every person in every loaded place, with their settings and fields."""
+    """Every person in every loaded place that the user may read, with
+    their settings and fields."""
     people = [
         _person_info(hass, place, subentry_id, dict(sub.data), sub.title)
         for place in hass.config_entries.async_loaded_entries(DOMAIN)
         for subentry_id, sub in place.subentries.items()
         if sub.subentry_type == SUBENTRY_TYPE_PERSON
+        and may(hass, connection.user, subentry_id, POLICY_READ)
     ]
     connection.send_result(msg["id"], {"people": people})
 
@@ -209,7 +226,7 @@ def ws_entry(
 ) -> None:
     """One of a person's entries, in full (without the snapshot)."""
     try:
-        place, person = _person_of(hass, msg["entity_id"])
+        place, person = _person_of(hass, connection, msg["entity_id"])
         item = place.runtime_data.log.get_entry(person, msg["entry_id"])
     except ServiceValidationError as err:
         _send_validation_error(connection, msg["id"], err)
@@ -237,7 +254,7 @@ def ws_subscribe(
     connection closes.
     """
     try:
-        place, person = _person_of(hass, msg["entity_id"])
+        place, person = _person_of(hass, connection, msg["entity_id"])
     except ServiceValidationError as err:
         _send_validation_error(connection, msg["id"], err)
         return
@@ -260,3 +277,85 @@ def ws_subscribe(
     )
     connection.send_result(msg["id"])
 
+
+
+def _target_of(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, entity_id: str
+) -> tuple[Any, str | None]:
+    """The loaded place, and the person's sub-entry ID (None for one of
+    the place's own entities)."""
+    entity = er.async_get(hass).async_get(entity_id)
+    if entity is None or entity.platform != DOMAIN or entity.config_entry_id is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="not_a_person",
+            translation_placeholders={"entity_id": entity_id},
+        )
+    person = entity.config_subentry_id
+    if not (
+        may(hass, connection.user, person, POLICY_READ)
+        if person is not None
+        else connection.user.permissions.check_entity(entity_id, POLICY_READ)
+    ):
+        raise Unauthorized(entity_id=entity_id, permission=POLICY_READ)
+    return _loaded(hass, entity.config_entry_id), person
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/forecast",
+        vol.Required("entity_id"): cv.entity_id,
+    }
+)
+@callback
+def ws_forecast(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The forecast card's data for a person (any of their entities) or the
+    place (any of its own entities)."""
+    try:
+        place, person = _target_of(hass, connection, msg["entity_id"])
+    except ServiceValidationError as err:
+        _send_validation_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], forecast_reply(hass, place, person))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/subscribe_forecast",
+        vol.Required("entity_id"): cv.entity_id,
+    }
+)
+@callback
+def ws_subscribe_forecast(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Push {"forecast_time", "stale", "location", "history_status"} when
+    any of them changes: a new forecast, the forecast going stale, the
+    person leaving or coming home, or the history download finishing.
+    The card then asks for migraine_barometer/forecast again."""
+    try:
+        place, person = _target_of(hass, connection, msg["entity_id"])
+    except ServiceValidationError as err:
+        _send_validation_error(connection, msg["id"], err)
+        return
+    place_id = place.entry_id
+    last: dict[str, Any] = {"state": forecast_state(hass, place, person)}
+
+    @callback
+    def changed(entry_id: str) -> None:
+        if entry_id != place_id:
+            return
+        current = hass.config_entries.async_get_entry(place_id)
+        if current is None or not hasattr(current, "runtime_data"):
+            return
+        state = forecast_state(hass, current, person)
+        if state != last["state"]:
+            last["state"] = state
+            connection.send_message(websocket_api.event_message(msg["id"], state))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(
+        hass, SIGNAL_FORECAST_CHANGED, changed
+    )
+    connection.send_result(msg["id"])

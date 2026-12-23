@@ -6,17 +6,23 @@ storage helper. It holds every entry of every person in the place. Each
 entry has a stable ID that never changes, the person's sub-entry ID,
 created and updated times, its fields and the conditions snapshot.
 
-A person has at most one open entry (an attack in progress). Saving
-("Done for now") closes it; discarding deletes it. Concluding (0.0.30)
-is a separate step that ends the log: until then check-ins and doses can
-still be added to a saved entry. Every entry is concluded by itself 72
-hours after its onset (checkins.py). Times are stored as ISO 8601 in UTC,
+A person has at most one entry that isn't concluded: the
+migraine in progress. It's open until it's saved ("Done for now") or
+discarded, which deletes it. Concluding is a separate step that
+ends the log: until then check-ins and doses can still be added to a
+saved entry. Starting another attack concludes a saved one in the same
+step. Every entry is concluded by itself 72 hours after its onset
+(checkins.py). Times are stored as ISO 8601 in UTC,
 and the snapshot's values in metric.
+
+Beside the entries the store holds the request IDs already applied, so a
+save the card sends again isn't applied twice. Older versions ignore them
+and drop them at their next save, so going back to one needs no conversion.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any, Final
 import uuid
@@ -31,6 +37,7 @@ from .checkins import (
     ADDED_CONCLUDE_AFTER,
     CONCLUDED_BY_ADDED,
     CONCLUDED_BY_AUTO,
+    CONCLUDED_BY_NEW,
     CONCLUDED_BY_USER,
     CONCLUDE_AFTER,
     END_CHECKIN,
@@ -52,6 +59,11 @@ STORAGE_MINOR_VERSION: Final = 2
 
 STATUS_OPEN: Final = "open"
 STATUS_SAVED: Final = "saved"
+STATUS_DELETED: Final = "deleted"
+
+# Applied request IDs are forgotten after this long, and beyond this many.
+REQUEST_KEEP: Final = timedelta(days=7)
+REQUEST_LIMIT: Final = 500
 
 # A phone's clock can be a little ahead of Home Assistant's.
 CLOCK_TOLERANCE: Final = timedelta(minutes=1)
@@ -126,7 +138,7 @@ class _LogStore(Store[dict[str, Any]]):
     ) -> dict[str, Any]:
         """Upgrade stored data from an older format.
 
-        1.1 to 1.2 (0.0.30): every entry gets concluded_at and concluded_by
+        1.1 to 1.2: every entry gets concluded_at and concluded_by
         (a saved entry counts as concluded when it was last saved, by the
         user; an open one isn't concluded), end_time_source ("user" where
         an end time was entered), and an empty list of check-ins.
@@ -160,11 +172,28 @@ class AttackLog:
             atomic_writes=True,
         )
         self.entries: list[dict[str, Any]] = []
+        # Request ID -> {person, action, content (a hash), at, result}.
+        self.requests: dict[str, dict[str, Any]] = {}
+        # The request being applied, until its change is made.
+        self._applying: tuple[str, dict[str, Any]] | None = None
         self._listeners: list[CALLBACK_TYPE] = []
 
     async def async_load(self) -> None:
         data = await self._store.async_load()
         self.entries = list((data or {}).get("entries", []))
+        self.requests = dict((data or {}).get("requests", {}))
+        # Before 0.2.0 a person could have several that aren't concluded:
+        # the newest one stays. On every load, as an older version may have
+        # been used in between.
+        older = [
+            entry
+            for person in {entry["person"] for entry in self.entries}
+            for entry in self._unconcluded(person)[:-1]
+        ]
+        for entry in older:
+            self._conclude(entry, CONCLUDED_BY_NEW)
+        if older:
+            await self._async_store()
 
     @callback
     def async_add_listener(self, update: CALLBACK_TYPE) -> Callable[[], None]:
@@ -174,17 +203,80 @@ class AttackLog:
 
     @callback
     def notify(self) -> None:
-        """Tell the entities to refresh (also after a dashboard draft changes)."""
+        """Tell the entities to refresh."""
         for update in list(self._listeners):
             update()
 
-    async def _async_changed(self, entry: dict[str, Any]) -> None:
-        # Written straight away, not delayed: an entry must survive a crash.
-        await self._store.async_save({"entries": self.entries})
+    async def _async_store(self) -> None:
+        """Written straight away, not delayed: an entry must survive a crash.
+        The entries and the request IDs go in one write, so there's never
+        one without the other."""
+        oldest = (dt_util.utcnow() - REQUEST_KEEP).isoformat()
+        kept = [(key, item) for key, item in self.requests.items() if item["at"] > oldest]
+        self.requests = dict(kept[-REQUEST_LIMIT:])
+        data: dict[str, Any] = {"entries": self.entries}
+        if self.requests:
+            data["requests"] = self.requests
+        await self._store.async_save(data)
+
+    async def async_once(
+        self,
+        request_id: str,
+        person: str,
+        action: str,
+        content: str,
+        apply: Callable[[], Awaitable[Any]],
+    ) -> dict[str, Any]:
+        """Apply a change, unless this request ID already was; returns the
+        first call's result either way. A refused change isn't remembered.
+
+        apply() must change the log before it first waits for anything (every
+        action does). The ID is noted in that same step (_async_changed), so
+        a second call with it always finds it.
+        """
+        if (known := self.requests.get(request_id)) is not None:
+            if (known["person"], known["action"]) != (person, action) or (
+                known["content"] not in (None, content)
+            ):
+                raise error("request_id_reused")
+            # The first call may still be writing: only answer once it's stored.
+            await self._async_store()
+            return dict(known["result"])
+        record = {
+            "person": person,
+            "action": action,
+            "content": content,
+            "at": dt_util.utcnow().isoformat(),
+        }
+        self._applying = (request_id, record)
+        try:
+            await apply()
+        finally:
+            self._applying = None
+        return dict(record["result"])
+
+    async def _async_changed(
+        self, entry: dict[str, Any], also: tuple[str, ...] = (), **result: Any
+    ) -> None:
+        """Store a change and tell everyone. also: IDs of the person's other
+        entries it changed. result: what the action returns besides the
+        entry's ID and status."""
+        if self._applying is not None:
+            request_id, record = self._applying
+            self._applying = None
+            record["result"] = {
+                "entry_id": entry["id"], "status": entry["status"], **result
+            }
+            self.requests[request_id] = record
+        await self._async_store()
         for update in list(self._listeners):
             update()
         async_dispatcher_send(
-            self.hass, SIGNAL_LOG_CHANGED, self.entry_id, entry["person"], [entry["id"]]
+            self.hass,
+            SIGNAL_LOG_CHANGED,
+            self.entry_id,
+            entry["person"],
+            [entry["id"], *also],
         )
 
     # --- Reading -------------------------------------------------------------
@@ -199,14 +291,22 @@ class AttackLog:
             None,
         )
 
+    def _unconcluded(self, person: str) -> list[dict[str, Any]]:
+        """The person's entries that aren't concluded, oldest first: none or
+        one, except in a log written by a version before 0.2.0."""
+        return sorted(
+            (
+                entry
+                for entry in self.entries
+                if entry["person"] == person and not entry.get("concluded_at")
+            ),
+            key=lambda entry: (entry["onset"], entry["created"]),
+        )
+
     def current_entry(self, person: str) -> dict[str, Any] | None:
-        """The person's newest entry that isn't concluded (open or saved)."""
-        found = [
-            entry
-            for entry in self.entries
-            if entry["person"] == person and not entry.get("concluded_at")
-        ]
-        return max(found, key=lambda entry: entry["onset"]) if found else None
+        """The person's entry that isn't concluded (open or saved)."""
+        found = self._unconcluded(person)
+        return found[-1] if found else None
 
     def newest_entry(self, person: str) -> dict[str, Any] | None:
         found = [entry for entry in self.entries if entry["person"] == person]
@@ -253,8 +353,14 @@ class AttackLog:
     async def async_start(
         self, person: str, onset: datetime, snapshot: dict[str, Any]
     ) -> dict[str, Any]:
+        """Open a new entry. A saved one that isn't concluded yet is
+        concluded in the same step, and written in the same file write, so
+        there's never only one of the two."""
         if self.open_entry(person) is not None:
             raise error("already_open")
+        before = self._unconcluded(person)
+        for old in before:
+            self._conclude(old, CONCLUDED_BY_NEW)
         now = dt_util.utcnow().isoformat()
         entry: dict[str, Any] = {
             "id": uuid.uuid4().hex,
@@ -270,7 +376,7 @@ class AttackLog:
             **_new_entry_extras(),
         }
         self.entries.append(entry)
-        await self._async_changed(entry)
+        await self._async_changed(entry, also=tuple(old["id"] for old in before))
         return entry
 
     async def async_medication(
@@ -288,11 +394,15 @@ class AttackLog:
         return entry
 
     async def async_add_dose(
-        self, person: str, name: str, when: datetime
+        self, person: str, name: str, when: datetime, entry_id: str | None = None
     ) -> dict[str, Any]:
-        """One dose added to the newest entry that isn't concluded, open or
-        saved, in one step (the card doesn't rewrite the whole list)."""
-        entry = self._require_current(person, "no_current_entry")
+        """One dose added to an entry (without entry_id, the newest that isn't
+        concluded, open or saved), in one step: the card never sends the
+        whole list for a new dose."""
+        if entry_id is not None:
+            entry = self.get_entry(person, entry_id)
+        else:
+            entry = self._require_current(person, "no_current_entry")
         name = name.strip()
         if not name:
             raise error("medication_name_missing")
@@ -497,9 +607,17 @@ class AttackLog:
 
     async def async_delete(self, person: str, entry_id: str) -> dict[str, Any]:
         """Remove an entry for good (open or saved)."""
-        entry = self.get_entry(person, entry_id)
+        return await self._async_remove(self.get_entry(person, entry_id))
+
+    async def _async_remove(self, entry: dict[str, Any]) -> dict[str, Any]:
+        """Remove an entry, and what its requests held about it: only that
+        they were applied stays."""
         self.entries.remove(entry)
-        await self._async_changed(entry)
+        for record in self.requests.values():
+            if record["result"]["entry_id"] == entry["id"]:
+                record["content"] = None
+                record["result"].pop("check_in", None)
+        await self._async_changed(entry, status=STATUS_DELETED)
         return entry
 
     def find(
@@ -528,31 +646,31 @@ class AttackLog:
         return entry
 
     async def async_discard(self, person: str) -> dict[str, Any]:
-        entry = self._require_open(person)
-        self.entries.remove(entry)
-        await self._async_changed(entry)
-        return entry
+        return await self._async_remove(self._require_open(person))
 
-    # --- Concluding and check-ins (0.0.30) -------------------------------------
+    # --- Concluding and check-ins -------------------------------------
+
+    def _conclude(self, entry: dict[str, Any], by: str) -> None:
+        """End an entry's log now (an open one is saved), or 72 hours after
+        the onset if that has passed. Never fills in Headache eased."""
+        now = dt_util.utcnow()
+        limit = dt_util.parse_datetime(entry["onset"]) + CONCLUDE_AFTER
+        entry["status"] = STATUS_SAVED
+        entry["concluded_at"] = min(now, limit).isoformat()
+        entry["concluded_by"] = CONCLUDED_BY_AUTO if now >= limit else by
+        self._touch(entry)
 
     async def async_conclude(self, person: str) -> dict[str, Any]:
-        """End the log of the newest entry that isn't concluded; an open one
-        is saved too."""
+        """End the log of the entry that isn't concluded; an open one is
+        saved too."""
         entry = self._require_current(person, "nothing_to_conclude")
-        entry["status"] = STATUS_SAVED
-        entry["concluded_at"] = dt_util.utcnow().isoformat()
-        entry["concluded_by"] = CONCLUDED_BY_USER
-        self._touch(entry)
-        await self._async_changed(entry)
+        self._conclude(entry, CONCLUDED_BY_USER)
+        await self._async_changed(entry, concluded_at=local_iso(entry["concluded_at"]))
         return entry
 
     async def async_auto_conclude(self, entry: dict[str, Any]) -> None:
         """Concluded 72 hours after the onset (an open entry is saved)."""
-        onset = dt_util.parse_datetime(entry["onset"])
-        entry["status"] = STATUS_SAVED
-        entry["concluded_at"] = (onset + CONCLUDE_AFTER).isoformat()
-        entry["concluded_by"] = CONCLUDED_BY_AUTO
-        self._touch(entry)
+        self._conclude(entry, CONCLUDED_BY_AUTO)
         await self._async_changed(entry)
 
     async def async_mark_notified(self, entry: dict[str, Any], keys: list[str]) -> None:
@@ -586,10 +704,11 @@ class AttackLog:
         kind: str | None = None,
         back_to_normal: str | None = None,
         note: str | None = None,
+        now: datetime | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Add a check-in; returns the entry and the check-in."""
         entry = self.check_in_entry(person, kind is not None)
-        now = dt_util.utcnow()
+        now = now or dt_util.utcnow()
         if kind is None:
             due = check_in_due(entry, quiet, now)
             kind = due.kind if due is not None else KIND_MANUAL
@@ -608,7 +727,9 @@ class AttackLog:
         entry.setdefault("checkins", []).append(item)
         _auto_eased(entry)
         self._touch(entry)
-        await self._async_changed(entry)
+        await self._async_changed(
+            entry, check_in={**item, "time": local_iso(item["time"])}
+        )
         return entry, item
 
 

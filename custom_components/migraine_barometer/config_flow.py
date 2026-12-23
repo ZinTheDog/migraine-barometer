@@ -37,6 +37,16 @@ from .checkins import (
     DEFAULT_QUIET_START,
 )
 from .const import (
+    CONF_LEARN,
+    CONF_LEARN_START,
+    CONF_LEARN_STRENGTH,
+    DEFAULT_LEARN,
+    DEFAULT_LEARN_START,
+    DEFAULT_LEARN_STRENGTH,
+    LEARN_START_MAX,
+    LEARN_START_MIN,
+    STRENGTH_MODERATE,
+    STRENGTH_SUBTLE,
     CONF_DEVICE_TRACKER,
     CONF_LIGHTNING_COUNT,
     CONF_LIGHTNING_COUNT_MODE,
@@ -83,10 +93,31 @@ PERSON_SCHEMA = vol.Schema(
             vol.Optional(group, default=GROUP_DEFAULTS[group]): selector.BooleanSelector()
             for group in GROUPS
         },
-        # Quiet hours (0.0.30): a check-in due inside them waits until
+        # Quiet hours: a check-in due inside them waits until
         # they end.
         vol.Optional(CONF_QUIET_START, default=DEFAULT_QUIET_START): selector.TimeSelector(),
         vol.Optional(CONF_QUIET_END, default=DEFAULT_QUIET_END): selector.TimeSelector(),
+        # Fitting the forecast card's score to this person's log.
+        vol.Optional(CONF_LEARN, default=DEFAULT_LEARN): selector.BooleanSelector(),
+        vol.Optional(
+            CONF_LEARN_START, default=DEFAULT_LEARN_START
+        ): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=LEARN_START_MIN,
+                max=LEARN_START_MAX,
+                step=1,
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        ),
+        vol.Optional(
+            CONF_LEARN_STRENGTH, default=DEFAULT_LEARN_STRENGTH
+        ): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[STRENGTH_SUBTLE, STRENGTH_MODERATE],
+                translation_key=CONF_LEARN_STRENGTH,
+                mode=selector.SelectSelectorMode.LIST,
+            )
+        ),
     }
 )
 
@@ -432,6 +463,17 @@ class PersonFlowHandler(ConfigSubentryFlow):
                     data[group] = bool(user_input.get(group, GROUP_DEFAULTS[group]))
                 data[CONF_QUIET_START] = user_input.get(CONF_QUIET_START, DEFAULT_QUIET_START)
                 data[CONF_QUIET_END] = user_input.get(CONF_QUIET_END, DEFAULT_QUIET_END)
+                data[CONF_LEARN] = bool(user_input.get(CONF_LEARN, DEFAULT_LEARN))
+                data[CONF_LEARN_START] = min(
+                    max(int(user_input.get(CONF_LEARN_START, DEFAULT_LEARN_START)), LEARN_START_MIN),
+                    LEARN_START_MAX,
+                )
+                strength = user_input.get(CONF_LEARN_STRENGTH, DEFAULT_LEARN_STRENGTH)
+                data[CONF_LEARN_STRENGTH] = (
+                    strength
+                    if strength in (STRENGTH_SUBTLE, STRENGTH_MODERATE)
+                    else DEFAULT_LEARN_STRENGTH
+                )
                 if person:
                     data[CONF_PERSON_ENTITY] = person
                 if tracker:
@@ -453,6 +495,9 @@ class PersonFlowHandler(ConfigSubentryFlow):
                 **GROUP_DEFAULTS,
                 CONF_QUIET_START: DEFAULT_QUIET_START,
                 CONF_QUIET_END: DEFAULT_QUIET_END,
+                CONF_LEARN: DEFAULT_LEARN,
+                CONF_LEARN_START: DEFAULT_LEARN_START,
+                CONF_LEARN_STRENGTH: DEFAULT_LEARN_STRENGTH,
                 **existing.data,
             }
             if existing is not None

@@ -59,7 +59,7 @@ from .entity import ControlEntity, LogEntity, person_device, place_device
 from .lightning import DEFAULT_WINDOW_HOURS
 from .measures import MEASURES, WeatherSnapshot
 from .online_status import STATUSES, online_status, status_attributes
-from .person import PersonCoordinator
+from .person import EXPERIENCED_KEY, Experienced, PersonCoordinator
 from .units import (
     CONF_UNIT_DISTANCE,
     CONF_UNIT_ELEVATION,
@@ -88,6 +88,21 @@ class WeatherSensorDescription(SensorEntityDescription):
     temperature_delta: bool = False
     # Which display-unit option applies (units.py), if any.
     unit_option: str | None = None
+    # Saved with each attack (and in the CSV) but not an entity: the
+    # extra pressure windows and the 24 h ranges, removed as entities
+    # in 0.2.0 to cut clutter.
+    snapshot_only: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class ExperiencedSensorDescription(WeatherSensorDescription):
+    """A "Pressure where you are" entity, read from the person's
+    experienced values (person.py) rather than a weather snapshot."""
+
+    experienced_name: str
+    value_fn: Callable[[WeatherSnapshot], float | str | None] = (
+        lambda _snap: None
+    )
 
 
 def _value(measure: str, name: str) -> Callable[[WeatherSnapshot], float | None]:
@@ -137,7 +152,7 @@ def _descriptions(prefix: str) -> tuple[WeatherSensorDescription, ...]:
         return WeatherSensorDescription(key=f"{prefix}{key}", **kwargs)
 
     return (
-        # Sea-level pressure (keys unchanged since 0.0.2).
+        # Sea-level pressure (the keys never change: history depends on them).
         desc(
             "pressure",
             measure="pressure",
@@ -151,6 +166,7 @@ def _descriptions(prefix: str) -> tuple[WeatherSensorDescription, ...]:
                 translation_placeholders={"hours": str(hours)},
                 measure="pressure",
                 value_fn=_value("pressure", f"change_{hours}h"),
+                snapshot_only=hours != 24,
                 **_PRESSURE,
             )
             for hours in PRESSURE_CHANGE_WINDOWS
@@ -159,6 +175,7 @@ def _descriptions(prefix: str) -> tuple[WeatherSensorDescription, ...]:
             "pressure_range_24h",
             measure="pressure",
             value_fn=_value("pressure", "range_24h"),
+            snapshot_only=True,
             **_PRESSURE,
         ),
         desc(
@@ -197,6 +214,7 @@ def _descriptions(prefix: str) -> tuple[WeatherSensorDescription, ...]:
             "temperature_range_24h",
             measure="temperature",
             value_fn=_value("temperature", "range_24h"),
+            snapshot_only=True,
             **_TEMPERATURE_DELTA,
         ),
         desc(
@@ -270,6 +288,25 @@ AWAY_DESCRIPTIONS: tuple[WeatherSensorDescription, ...] = (
         **_ELEVATION,
     ),
 )
+# Pressure where you are (0.2): the surface pressure each person is
+# exposed to, at the place or at their away spot, and its 24 h change.
+# Every window is saved with each attack (snapshot.py).
+EXPERIENCED_DESCRIPTIONS: tuple[ExperiencedSensorDescription, ...] = (
+    ExperiencedSensorDescription(
+        key=EXPERIENCED_KEY,
+        translation_key=EXPERIENCED_KEY,
+        experienced_name="current",
+        **_PRESSURE,
+    ),
+    ExperiencedSensorDescription(
+        key=f"{EXPERIENCED_KEY}_change_24h",
+        translation_key=f"{EXPERIENCED_KEY}_change_24h",
+        experienced_name="change_24h",
+        **_PRESSURE,
+    ),
+)
+
+
 def _lightning_descriptions(
     options: Mapping[str, Any],
 ) -> tuple[WeatherSensorDescription, ...]:
@@ -323,9 +360,11 @@ async def async_setup_entry(
     device = place_device(entry)
     lightning = _lightning_descriptions(entry.options)
     _remove_unpicked(hass, entry, {description.key for description in lightning})
+    _remove_snapshot_only(hass, entry)
     async_add_entities(
         PlaceWeatherSensor(data.weather, entry.entry_id, device, description)
         for description in (*PLACE_DESCRIPTIONS, *lightning)
+        if not description.snapshot_only
     )
     async_add_entities([OnlineDataSensor(entry, device)])
 
@@ -340,8 +379,13 @@ async def async_setup_entry(
                 RecentAttacksSensor(data.log, subentry, "attacks_last_30_days"),
                 LastExportSensor(data.controls[subentry_id], subentry, "last_export"),
                 *(
+                    PersonExperiencedSensor(person, device, description)
+                    for description in EXPERIENCED_DESCRIPTIONS
+                ),
+                *(
                     PersonAwaySensor(person, device, description)
                     for description in AWAY_DESCRIPTIONS
+                    if not description.snapshot_only
                 ),
             ],
             config_subentry_id=subentry_id,
@@ -368,6 +412,33 @@ def _remove_unpicked(
         entity_id = registry.async_get_entity_id(
             "sensor", DOMAIN, f"{entry.entry_id}_{key}"
         )
+        if entity_id is not None:
+            registry.async_remove(entity_id)
+
+
+def _remove_snapshot_only(
+    hass: HomeAssistant, entry: MigraineBarometerConfigEntry
+) -> None:
+    """Remove the window and range entities dropped in 0.2.0 (the 3, 6,
+    12 and 48 h pressure changes and the 24 h ranges, at the place and
+    away). Their values are still saved with each attack.
+
+    Only this config entry's own entities, found by their unique ID,
+    through the entity registry's documented async_remove. Does nothing
+    once they're gone."""
+    registry = er.async_get(hass)
+    unique_ids = {
+        f"{entry.entry_id}_{description.key}"
+        for description in PLACE_DESCRIPTIONS
+        if description.snapshot_only
+    } | {
+        f"{subentry_id}_{description.key}"
+        for subentry_id in entry.subentries
+        for description in AWAY_DESCRIPTIONS
+        if description.snapshot_only
+    }
+    for unique_id in sorted(unique_ids):
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, unique_id)
         if entity_id is not None:
             registry.async_remove(entity_id)
 
@@ -509,7 +580,7 @@ class PlaceWeatherSensor(CoordinatorEntity[PlaceCoordinator], _WeatherSensor):
         """Attach the entity to the place's device."""
         super().__init__(coordinator)
         self.entity_description = description
-        # Unchanged from 0.0.2 ("<entry id>_<key>"), so history carries over.
+        # Always "<entry id>_<key>", so history carries over.
         self._attr_unique_id = f"{unique_prefix}_{description.key}"
         self._attr_device_info = device
 
@@ -605,6 +676,74 @@ class PersonAwaySensor(CoordinatorEntity[PersonCoordinator], _WeatherSensor):
         if away is None:
             return None
         return _attributes(away, self.entity_description)
+
+
+class PersonExperiencedSensor(CoordinatorEntity[PersonCoordinator], _WeatherSensor):
+    """Pressure where the person is: the place's surface pressure at
+    home, the away spot's while travelling. Shown by default, and kept
+    by Home Assistant's long-term statistics, so any window can be
+    worked out later."""
+
+    entity_description: ExperiencedSensorDescription
+
+    def __init__(
+        self,
+        coordinator: PersonCoordinator,
+        device: DeviceInfo,
+        description: ExperiencedSensorDescription,
+    ) -> None:
+        """Attach the entity to the person's device."""
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"{coordinator.subentry_id}_{description.key}"
+        self._attr_device_info = device
+
+    @property
+    def _experienced(self) -> Experienced | None:
+        snap = self.coordinator.data
+        return snap.experienced if snap is not None else None
+
+    @property
+    def available(self) -> bool:
+        """Available whenever there's a pressure source where the person
+        is; a change with too little history yet is unknown, with a
+        reason."""
+        return super().available and self._experienced is not None
+
+    @property
+    def native_value(self) -> float | None:
+        """The current value."""
+        experienced = self._experienced
+        if experienced is None:
+            return None
+        return experienced.values.get(self.entity_description.experienced_name)
+
+    @property
+    def attribution(self) -> str | None:
+        """Credit Open-Meteo when its data is shown."""
+        experienced = self._experienced
+        if experienced is None or not experienced.open_meteo:
+            return None
+        return OPEN_METEO_ATTRIBUTION
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Home or away, since when, and where the number comes from
+        (never coordinates)."""
+        experienced = self._experienced
+        if experienced is None:
+            return None
+        name = self.entity_description.experienced_name
+        attributes: dict[str, Any] = {
+            "at": experienced.at,
+            "since": dt_util.utc_from_timestamp(experienced.since).isoformat()
+            if experienced.since
+            else None,
+            "source": experienced.sources.get(name),
+        }
+        if experienced.values.get(name) is None:
+            attributes["reason"] = REASON_NO_HISTORY
+        return attributes
 
 
 class PersonLocationSensor(CoordinatorEntity[PersonCoordinator], SensorEntity):

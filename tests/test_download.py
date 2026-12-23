@@ -301,7 +301,7 @@ async def test_no_link_on_last_export_for_an_automation(
     )
     attributes = hass.states.get("sensor.alex_last_export").attributes
     assert attributes["url"] is None and attributes["link_expires"] is None
-    # Download ready was removed in 0.0.28 (the card reads Last export).
+    # There's no Download ready entity (the card reads Last export).
     assert hass.states.get("binary_sensor.alex_download_ready") is None
 
 
@@ -316,7 +316,7 @@ async def test_dashboard_download_link(
     hass_ws_client,
     hass_client_no_auth,
 ) -> None:
-    """0.0.23: Get dashboard gives a signed 5-minute link to the YAML as a
+    """Get dashboard gives a signed 5-minute link to the YAML as a
     file, saved in the media folder (never www), for the signed-in user."""
     await place(hass)
     response = await ws_call(hass, hass_ws_client, "migraine_barometer", "get_dashboard")
@@ -390,7 +390,7 @@ async def test_dashboard_from_an_automation_has_no_link(
 async def test_reload_keeps_a_live_export_until_it_expires(
     hass: HomeAssistant, frozen, mock_open_meteo, media, hass_ws_client, hass_storage
 ) -> None:
-    """0.0.24: saving Configure reloads the place. A link that still works
+    """Saving Configure reloads the place. A link that still works
     keeps showing on Last export until it expires, and
     then shows as expired, as without a reload. The link is never stored."""
     import json
@@ -454,7 +454,7 @@ async def test_restart_shows_nothing_stale(
 async def test_export_action_for_one_person_shows_on_last_export(
     hass: HomeAssistant, frozen, mock_open_meteo, media, hass_ws_client, hass_storage
 ) -> None:
-    """0.0.27: the card exports with the action. For a signed-in user and
+    """The card exports with the action. For a signed-in user and
     exactly one person, Last export and its expiry timer
     behave as after the button. The link is still never stored or recorded."""
     import json

@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import timedelta
 import math
-from typing import Any
+from typing import Any, Final
 
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.components.weather import (
@@ -93,6 +93,10 @@ class Measure:
     # measures a weather entity doesn't have.
     weather_attribute: str | None
     weather_unit_attribute: str | None
+    # The lowest and highest value that could be real, in unit. A sensor's
+    # reading outside it (0 hPa while it starts, a stuck 65535) is a
+    # fault, so it's treated as no reading.
+    plausible: tuple[float, float]
     # Which Open-Meteo service has it.
     service: str = SERVICE_WEATHER
     # Also compute yesterday's calendar-day average (local time).
@@ -112,10 +116,14 @@ class Measure:
             # reading, not a number to compute with.
             return None
         if self.converter is None:
-            return number if unit == self.unit else None
-        if unit not in self.converter.VALID_UNITS:
+            if unit != self.unit:
+                return None
+        elif unit not in self.converter.VALID_UNITS:
             return None
-        return self.converter.convert(number, unit, self.unit)
+        else:
+            number = self.converter.convert(number, unit, self.unit)
+        low, high = self.plausible
+        return number if low <= number <= high else None
 
     def read_sensor(self, state: State | None) -> float | None:
         """A sensor's value in this measure's unit, from its own unit metadata."""
@@ -139,6 +147,14 @@ class Measure:
         return self.convert(state.attributes.get(self.weather_attribute), unit)
 
 
+# The plausible ranges are wider than any weather on record, so they only
+# drop faults. Pressure allows the top of Everest (about 330 hPa) and the
+# Dead Sea shore (about 1080). Sea-level pressure never leaves about
+# 870-1085, but it has the same range: some stations report only their
+# unadjusted pressure, and picking one here in a high town still gives
+# correct changes.
+PLAUSIBLE_PRESSURE: Final = (300.0, 1100.0)
+
 PRESSURE = Measure(
     key="pressure",
     option=CONF_PRESSURE_SENSORS,
@@ -148,6 +164,7 @@ PRESSURE = Measure(
     open_meteo_variable="pressure_msl",
     weather_attribute=ATTR_WEATHER_PRESSURE,
     weather_unit_attribute=ATTR_WEATHER_PRESSURE_UNIT,
+    plausible=PLAUSIBLE_PRESSURE,
 )
 # Station (surface) pressure: what the person is actually exposed to. A
 # weather entity's pressure is sea-level, so it isn't used here.
@@ -160,6 +177,7 @@ SURFACE_PRESSURE = Measure(
     open_meteo_variable="surface_pressure",
     weather_attribute=None,
     weather_unit_attribute=None,
+    plausible=PLAUSIBLE_PRESSURE,
 )
 TEMPERATURE = Measure(
     key="temperature",
@@ -170,6 +188,7 @@ TEMPERATURE = Measure(
     open_meteo_variable="temperature_2m",
     weather_attribute=ATTR_WEATHER_TEMPERATURE,
     weather_unit_attribute=ATTR_WEATHER_TEMPERATURE_UNIT,
+    plausible=(-95.0, 65.0),  # on record: -89.2 to 56.7
 )
 HUMIDITY = Measure(
     key="humidity",
@@ -180,6 +199,7 @@ HUMIDITY = Measure(
     open_meteo_variable="relative_humidity_2m",
     weather_attribute=ATTR_WEATHER_HUMIDITY,
     weather_unit_attribute=None,
+    plausible=(0.0, 105.0),  # sensors read a little over 100 in fog
 )
 GUST = Measure(
     key="gust",
@@ -190,6 +210,7 @@ GUST = Measure(
     open_meteo_variable="wind_gusts_10m",
     weather_attribute=ATTR_WEATHER_WIND_GUST_SPEED,
     weather_unit_attribute=ATTR_WEATHER_WIND_SPEED_UNIT,
+    plausible=(0.0, 450.0),  # on record: 408
 )
 
 # Air quality: no weather entity step. NO2 and ozone sensors in ppb or ppm
@@ -203,6 +224,7 @@ PM25 = Measure(
     open_meteo_variable="pm2_5",
     weather_attribute=None,
     weather_unit_attribute=None,
+    plausible=(-10.0, 10000.0),  # monitors dip just below 0 in clean air
     service=SERVICE_AIR_QUALITY,
     previous_day_average=True,
 )
@@ -215,6 +237,7 @@ NITROGEN_DIOXIDE = Measure(
     open_meteo_variable="nitrogen_dioxide",
     weather_attribute=None,
     weather_unit_attribute=None,
+    plausible=(-10.0, 5000.0),
     service=SERVICE_AIR_QUALITY,
     previous_day_average=True,
 )
@@ -227,6 +250,7 @@ OZONE = Measure(
     open_meteo_variable="ozone",
     weather_attribute=None,
     weather_unit_attribute=None,
+    plausible=(-10.0, 5000.0),
     service=SERVICE_AIR_QUALITY,
     previous_day_average=True,
 )
@@ -284,6 +308,11 @@ class WeatherSnapshot:
     # Whether the distance sensor has a value right now (if not, the
     # closest-strike entity is unavailable rather than unknown).
     lightning_distance_known: bool = False
+    # Sunlight over the last 24 hours, from Open-Meteo only, for the attack
+    # snapshot (0.2; no entities): hours of sunshine, and the mean solar
+    # (shortwave) radiation in W/m².
+    sunshine_24h: float | None = None
+    shortwave_radiation_24h: float | None = None
 
     def value(self, measure: str, name: str) -> float | None:
         """One value, or None if that measure has no source right now."""
@@ -356,6 +385,52 @@ def pressure_forecast(forecast: OpenMeteoForecast | None, now: float) -> float |
     )
 
 
+# Sunlight needs at least 18 of the last 24 hourly values (75 %, as for the
+# previous-day averages).
+SUNLIGHT_HOURS: Final = 24
+SUNLIGHT_MIN_HOURS: Final = 18
+
+
+def _last_day_values(series: Series | None, now: float) -> list[float] | None:
+    """The hourly values in the 24 hours up to now, or None if too few.
+
+    Open-Meteo stamps sunshine duration and radiation at the end of the
+    hour they describe, so the hours stamped after now-24h up to now
+    cover the last 24 hours.
+    """
+    if series is None:
+        return None
+    start = now - SUNLIGHT_HOURS * 3600
+    values = [
+        value
+        for when, value in series.points
+        if start < when <= now and value is not None
+    ]
+    return values if len(values) >= SUNLIGHT_MIN_HOURS else None
+
+
+def sunlight(forecast: OpenMeteoForecast | None, now: float) -> dict[str, float | None]:
+    """Hours of sunshine and mean shortwave radiation over the last 24 h.
+
+    Sunshine duration counts the time the direct sun was strong enough to
+    cast shadows; radiation also measures how bright an overcast day was.
+    Missing hours are left out of a sum only when at least 18 are known, and
+    the sum is scaled up to 24 hours so a gap doesn't read as darkness.
+    """
+    result: dict[str, float | None] = {
+        "sunshine_24h": None,
+        "shortwave_radiation_24h": None,
+    }
+    if forecast is None:
+        return result
+    if (sunshine := _last_day_values(forecast.hourly.get("sunshine_duration"), now)) is not None:
+        # Stored in hours (converted from seconds when parsed).
+        result["sunshine_24h"] = round(sum(sunshine) * SUNLIGHT_HOURS / len(sunshine), 1)
+    if (radiation := _last_day_values(forecast.hourly.get("shortwave_radiation"), now)) is not None:
+        result["shortwave_radiation_24h"] = round(sum(radiation) / len(radiation), 1)
+    return result
+
+
 def open_meteo_snapshot(forecasts: Forecasts, now: float) -> WeatherSnapshot | None:
     """Every measure from Open-Meteo alone (a traveller's readings)."""
     forecast = forecasts.get(SERVICE_WEATHER)
@@ -373,4 +448,5 @@ def open_meteo_snapshot(forecasts: Forecasts, now: float) -> WeatherSnapshot | N
         elevation_source=(
             ELEVATION_SOURCE_OPEN_METEO if forecast.elevation is not None else None
         ),
+        **sunlight(forecast, now),
     )

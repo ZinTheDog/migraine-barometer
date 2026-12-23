@@ -21,7 +21,8 @@ from typing import Any, Final
 from homeassistant.util import dt as dt_util
 
 from .measures import WeatherSnapshot
-from .person import PersonCoordinator, PersonSnapshot
+from .const import PRESSURE_CHANGE_WINDOWS
+from .person import EXPERIENCED_KEY, PersonCoordinator, PersonSnapshot
 
 SNAPSHOT_VERSION: Final = 1
 ON_TIME: Final = timedelta(hours=1)
@@ -69,8 +70,8 @@ def build_snapshot(
     gap = max(now - onset, timedelta(0))
 
     values: dict[str, dict[str, Any]] = {}
+    away = who.away if who else None
     if travelling:
-        away = who.away if who else None
         for description in AWAY_DESCRIPTIONS:
             key = description.key.removeprefix("away_")
             if key == "elevation_change":
@@ -94,6 +95,37 @@ def build_snapshot(
             values["lightning_window_hours"] = {
                 "value": place_data.lightning_window_hours,
                 "unit": "h",
+            }
+
+    # Sunlight over the last 24 hours (0.2): Open-Meteo only, no entities.
+    source = away if travelling else place_data
+    for key, unit in (("sunshine_24h", "h"), ("shortwave_radiation_24h", "W/m²")):
+        value = getattr(source, key) if source is not None else None
+        values[key] = (
+            {"value": value, "unit": unit, "source": "Open-Meteo"}
+            if value is not None
+            else {"value": None, "reason": REASON_NO_SOURCE if source else REASON_NO_DATA}
+        )
+
+    # Pressure where you are (0.2): what the person was exposed to, with
+    # every window, including the change from travelling itself.
+    from .sensor import REASON_NO_HISTORY
+
+    experienced = who.experienced if who else None
+    for name in ("current", *(f"change_{h}h" for h in PRESSURE_CHANGE_WINDOWS)):
+        key = EXPERIENCED_KEY if name == "current" else f"{EXPERIENCED_KEY}_{name}"
+        if experienced is None:
+            values[key] = {
+                "value": None,
+                "reason": REASON_NO_SOURCE if who else REASON_NO_DATA,
+            }
+        elif (value := experienced.values.get(name)) is None:
+            values[key] = {"value": None, "reason": REASON_NO_HISTORY}
+        else:
+            values[key] = {
+                "value": value,
+                "unit": "hPa",
+                "source": experienced.sources[name],
             }
 
     snapshot: dict[str, Any] = {

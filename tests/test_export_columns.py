@@ -20,7 +20,7 @@ from custom_components.migraine_barometer.export import (
 )
 from custom_components.migraine_barometer.log_fields import FIELDS
 
-# The header of 0.0.22, exactly. Append only.
+# The header, exactly. Append only.
 PINNED_HEADER = [
     "entry_id",
     "person",
@@ -121,6 +121,22 @@ PINNED_HEADER = [
     "back_to_normal_next_day",
     "checkins_count",
     "checkins",
+    "sunshine_24h (h)",
+    "shortwave_radiation_24h (W/m²)",
+    "sunshine_24h source",
+    "shortwave_radiation_24h source",
+    "pressure_where_you_are (hPa)",
+    "pressure_where_you_are_change_3h (hPa)",
+    "pressure_where_you_are_change_6h (hPa)",
+    "pressure_where_you_are_change_12h (hPa)",
+    "pressure_where_you_are_change_24h (hPa)",
+    "pressure_where_you_are_change_48h (hPa)",
+    "pressure_where_you_are source",
+    "pressure_where_you_are_change_3h source",
+    "pressure_where_you_are_change_6h source",
+    "pressure_where_you_are_change_12h source",
+    "pressure_where_you_are_change_24h source",
+    "pressure_where_you_are_change_48h source",
 ]
 
 

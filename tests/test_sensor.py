@@ -18,14 +18,13 @@ from custom_components.migraine_barometer.const import (
 )
 from custom_components.migraine_barometer.open_meteo import AIR_QUALITY_API_URL, API_URL
 
-from .conftest import NOW, setup_place
+from .conftest import NOW, place_value, setup_place
 
 PRESSURE = "sensor.home_pressure"
 CHANGE = "sensor.home_pressure_change_{}_h"
-RANGE = "sensor.home_pressure_range_24_h"
 FORECAST = "sensor.home_forecast_pressure_change_next_24_h"
 SOURCE = "sensor.home_weather_source"
-ALL = [PRESSURE, *(CHANGE.format(h) for h in (3, 6, 12, 24, 48)), RANGE, FORECAST, SOURCE]
+ALL = [PRESSURE, CHANGE.format(24), FORECAST, SOURCE]
 
 STATION_A = "sensor.fake_station_a"
 STATION_B = "sensor.fake_station_b"
@@ -70,8 +69,11 @@ async def test_works_out_of_the_box_on_open_meteo(
     assert value(hass, PRESSURE) == pytest.approx(1010.0)
     for hours in (3, 6, 12, 24, 48):
         # Synthetic data rises 0.5 hPa per hour.
-        assert value(hass, CHANGE.format(hours)) == pytest.approx(0.5 * hours)
-    assert value(hass, RANGE) == pytest.approx(12.0)
+        assert place_value(hass, "pressure", f"change_{hours}h") == pytest.approx(
+            0.5 * hours
+        )
+    assert value(hass, CHANGE.format(24)) == pytest.approx(12.0)
+    assert place_value(hass, "pressure", "range_24h") == pytest.approx(12.0)
     assert value(hass, FORECAST) == pytest.approx(12.0)
     assert hass.states.get(SOURCE).state == "Open-Meteo (~1 km)"
 
@@ -169,10 +171,11 @@ async def test_sensor_windows_from_live_changes(
     set_station(hass, STATION_A, "1004.0")
     await hass.async_block_till_done()
 
-    assert value(hass, CHANGE.format(3)) == pytest.approx(4.0)
-    # Only 4 hours of history: longer windows are unavailable, not 0.
+    assert place_value(hass, "pressure", "change_3h") == pytest.approx(4.0)
+    # Only 4 hours of history: longer windows are unknown, not 0.
     for hours in (6, 12, 24, 48):
-        assert hass.states.get(CHANGE.format(hours)).state == STATE_UNAVAILABLE
-    assert hass.states.get(RANGE).state == STATE_UNAVAILABLE
+        assert place_value(hass, "pressure", f"change_{hours}h") is None
+    assert hass.states.get(CHANGE.format(24)).state == STATE_UNAVAILABLE
+    assert place_value(hass, "pressure", "range_24h") is None
     assert hass.states.get(FORECAST).state == STATE_UNAVAILABLE
 

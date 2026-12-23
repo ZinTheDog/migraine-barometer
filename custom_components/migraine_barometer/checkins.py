@@ -1,4 +1,4 @@
-"""Check-ins after an attack starts, and concluding the log (0.0.30).
+"""Check-ins after an attack starts, and concluding the log.
 
 A check-in records how the person is doing, on the scales used by the
 International Headache Society's guidelines for trials of acute migraine
@@ -70,8 +70,10 @@ CONCLUDE_AFTER: Final = timedelta(hours=72)
 
 CONCLUDED_BY_USER: Final = "user"
 CONCLUDED_BY_AUTO: Final = "auto"
-# A past attack concluded as it was added (0.0.33).
+# A past attack concluded as it was added.
 CONCLUDED_BY_ADDED: Final = "added"
+# Concluded because the person's next attack was started.
+CONCLUDED_BY_NEW: Final = "new_attack"
 # A past attack this long ago (or with Headache eased given) is concluded
 # as it's added, so it never asks for check-ins.
 ADDED_CONCLUDE_AFTER: Final = timedelta(hours=24)

@@ -3,10 +3,9 @@
 Home Assistant doesn't let an integration create a dashboard, so the
 get_dashboard action (and the place's Get dashboard button) writes the
 dashboard YAML for the user to paste into a new dashboard's raw
-configuration editor. Since 0.0.28 it's one view per person, each holding
-the Migraine Barometer Log card (custom:migraine-barometer-log-card, a separate
-Marketplace download) for that person. The card is required for this
-dashboard; the actions work without it. The repository's
+configuration editor. It's one view per person, each holding
+the Migraine Barometer Log card (custom:migraine-barometer-log-card, which
+comes with the integration) for that person. The repository's
 dashboards/migraine_barometer.yaml is this, generated for the test person
 "Alex" (a test keeps the two the same).
 
@@ -31,15 +30,13 @@ from .const import DOMAIN
 
 TITLE: Final = "Migraine"
 CARD: Final = "custom:migraine-barometer-log-card"
-CARD_URL: Final = "https://github.com/ZinTheDog/migraine-barometer-cards"
 # What the user needs to know goes in the notification (services.py), not
 # in the YAML: Home Assistant warns that comments are lost when YAML with
-# comments is pasted into the raw configuration editor (0.0.33).
+# comments is pasted into the raw configuration editor.
 NOTE: Final = (
-    "It needs the Migraine Barometer Log card: install the cards first from "
-    f"the Marketplace (Dashboard category), {CARD_URL}. Without the card the "
-    "views show \"Custom element doesn't exist\"; the integration's actions "
-    "still work. The dashboard follows your Home Assistant theme; "
+    "If a view shows \"Custom element doesn't exist\", reload the page, or "
+    "fully close and reopen the app: it was open before Migraine Barometer "
+    "was set up. The dashboard follows your Home Assistant theme; "
     "\"calm: true\" on a card uses the Calm colors inside that card only."
 )
 

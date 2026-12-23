@@ -119,9 +119,6 @@
       "pressure_change": {
         "name": "Pressure change {hours} h"
       },
-      "pressure_range_24h": {
-        "name": "Pressure range 24 h"
-      },
       "pressure_forecast_change_24h": {
         "name": "Forecast pressure change next 24 h"
       },
@@ -136,9 +133,6 @@
       },
       "temperature_change_24h": {
         "name": "Temperature change 24 h"
-      },
-      "temperature_range_24h": {
-        "name": "Temperature range 24 h"
       },
       "humidity": {
         "name": "Humidity"
@@ -187,9 +181,6 @@
       "away_pressure_change": {
         "name": "Away pressure change {hours} h"
       },
-      "away_pressure_range_24h": {
-        "name": "Away pressure range 24 h"
-      },
       "away_pressure_forecast_change_24h": {
         "name": "Away forecast pressure change next 24 h"
       },
@@ -204,9 +195,6 @@
       },
       "away_temperature_change_24h": {
         "name": "Away temperature change 24 h"
-      },
-      "away_temperature_range_24h": {
-        "name": "Away temperature range 24 h"
       },
       "away_humidity": {
         "name": "Away humidity"
@@ -283,6 +271,24 @@
             "name": "Message"
           }
         }
+      },
+      "pressure_where_you_are": {
+        "name": "Pressure where you are",
+        "state_attributes": {
+          "at": {
+            "name": "At",
+            "state": {
+              "home": "Home",
+              "away": "Away"
+            }
+          },
+          "since": {
+            "name": "Since"
+          }
+        }
+      },
+      "pressure_where_you_are_change_24h": {
+        "name": "Pressure where you are change 24 h"
       }
     },
     "binary_sensor": {
@@ -330,7 +336,7 @@
       "step": {
         "user": {
           "title": "Add a person",
-          "description": "Home readings are used for this person unless their tracker shows them outside the place's home area (set under Configure). Then their device shows weather and air quality readings for where they are, from public online data rounded to about 1 km. With no tracker, or while the tracker is unknown, they're treated as at home. Migraine Barometer only reads what Home Assistant already knows; it never asks the phone or tracker for its location.",
+          "description": "Home readings are used for this person unless their tracker shows them outside the place's home area (set under Configure). Then their device shows weather and air quality readings for where they are, from public online data rounded to about 1 km. With no tracker, they're treated as at home. If the tracker goes silent, they're treated as at home too, unless they were already outside the home area: then they stay away until it reports again. Migraine Barometer only reads what Home Assistant already knows; it never asks the phone or tracker for its location.",
           "data": {
             "name": "Name",
             "person_entity": "Person to follow (recommended)",
@@ -341,7 +347,10 @@
             "symptom_detail": "Symptom detail",
             "track_menstrual_cycle": "Track menstrual cycle?",
             "quiet_start": "Quiet hours start",
-            "quiet_end": "Quiet hours end"
+            "quiet_end": "Quiet hours end",
+            "learn_from_log": "Learn from my log",
+            "learn_start_after": "Start after this many attacks",
+            "learn_strength": "How much it can change the score"
           },
           "data_description": {
             "name": "Must be different from the other people in this place, for example \"Alex\".",
@@ -352,8 +361,11 @@
             "common_triggers": "Yes or no for alcohol, bright light, strong smells, skipped caffeine, screen time and dehydration.",
             "symptom_detail": "Whether light or sound bothered you, what the aura was like, and where the headache is.",
             "track_menstrual_cycle": "Adds cycle day and phase to the log. Off unless you turn it on.",
-            "quiet_start": "Check-ins that fall in quiet hours wait until they end. Default 22:00.",
-            "quiet_end": "Default 07:00. Also the time used for \"Slept it off\"."
+            "quiet_start": "Check-ins that fall in quiet hours wait until they end. Default 10:00 PM (22:00).",
+            "quiet_end": "Default 7:00 AM (07:00). Also the time used for \"Slept it off\".",
+            "learn_from_log": "The forecast card's score starts from the same general weather signs for everyone. With this on, it slowly adjusts how much each sign counts for you, from how often it came before your logged attacks compared with your other days. It's not proof of a trigger: with few attacks, most differences are luck. Turn it off to go back to the general score straight away.",
+            "learn_start_after": "Adjusting starts once this many of your attacks at home can be compared with past weather. Default 6 (6 to 50).",
+            "learn_strength": "Subtle (default): each sign can count up to a quarter more or less. Moderate: up to half more or less."
           }
         },
         "reconfigure": {
@@ -368,7 +380,10 @@
             "symptom_detail": "Symptom detail",
             "track_menstrual_cycle": "Track menstrual cycle?",
             "quiet_start": "Quiet hours start",
-            "quiet_end": "Quiet hours end"
+            "quiet_end": "Quiet hours end",
+            "learn_from_log": "Learn from my log",
+            "learn_start_after": "Start after this many attacks",
+            "learn_strength": "How much it can change the score"
           },
           "data_description": {
             "name": "Must be different from the other people in this place, for example \"Alex\".",
@@ -379,10 +394,13 @@
             "common_triggers": "Yes or no for alcohol, bright light, strong smells, skipped caffeine, screen time and dehydration.",
             "symptom_detail": "Whether light or sound bothered you, what the aura was like, and where the headache is.",
             "track_menstrual_cycle": "Adds cycle day and phase to the log. Off unless you turn it on.",
-            "quiet_start": "Check-ins that fall in quiet hours wait until they end. Default 22:00.",
-            "quiet_end": "Default 07:00. Also the time used for \"Slept it off\"."
+            "quiet_start": "Check-ins that fall in quiet hours wait until they end. Default 10:00 PM (22:00).",
+            "quiet_end": "Default 7:00 AM (07:00). Also the time used for \"Slept it off\".",
+            "learn_from_log": "The forecast card's score starts from the same general weather signs for everyone. With this on, it slowly adjusts how much each sign counts for you, from how often it came before your logged attacks compared with your other days. It's not proof of a trigger: with few attacks, most differences are luck. Turn it off to go back to the general score straight away.",
+            "learn_start_after": "Adjusting starts once this many of your attacks at home can be compared with past weather. Default 6 (6 to 50).",
+            "learn_strength": "Subtle (default): each sign can count up to a quarter more or less. Moderate: up to half more or less."
           },
-          "description": "Home readings are used for this person unless their tracker shows them outside the place's home area (set under Configure). Then their device shows weather and air quality readings for where they are, from public online data rounded to about 1 km. With no tracker, or while the tracker is unknown, they're treated as at home. Migraine Barometer only reads what Home Assistant already knows; it never asks the phone or tracker for its location."
+          "description": "Home readings are used for this person unless their tracker shows them outside the place's home area (set under Configure). Then their device shows weather and air quality readings for where they are, from public online data rounded to about 1 km. With no tracker, they're treated as at home. If the tracker goes silent, they're treated as at home too, unless they were already outside the home area: then they stay away until it reports again. Migraine Barometer only reads what Home Assistant already knows; it never asks the phone or tracker for its location."
         }
       },
       "error": {
@@ -508,12 +526,18 @@
         "user": "Entered by the person",
         "slept_it_off": "Slept it off"
       }
+    },
+    "learn_strength": {
+      "options": {
+        "subtle": "Subtle",
+        "moderate": "Moderate"
+      }
     }
   },
   "services": {
     "start": {
       "name": "Start attack",
-      "description": "Opens a new entry for a person and records the conditions at onset. A person can have only one open entry. Target the person's \"Attack in progress\" entity.",
+      "description": "Opens a new entry for a person and records the conditions at onset. Each person has at most one migraine in progress: a saved one that isn't concluded yet is concluded (and kept), and an open one has to be saved or discarded first. Target the person's \"Attack in progress\" entity.",
       "fields": {
         "onset": {
           "name": "Onset",
@@ -903,7 +927,7 @@
     },
     "get_dashboard": {
       "name": "Get dashboard",
-      "description": "Makes the dashboard YAML for the people of this place: one view per person with the Migraine Barometer card, to paste into a new dashboard's raw configuration editor. Install the card first (Marketplace, Dashboard category). It's in the response and in a notification. Leave People empty for everyone.",
+      "description": "Makes the dashboard YAML for the people of this place: one view per person with the Migraine Barometer card, to paste into a new dashboard's raw configuration editor. It's in the response and in a notification. Leave People empty for everyone.",
       "fields": {
         "people": {
           "name": "People",
@@ -935,11 +959,11 @@
     },
     "conclude": {
       "name": "Conclude migraine log",
-      "description": "Ends the log of the person's newest entry that isn't concluded yet (an open one is saved too). No more check-ins are asked for. Every entry is concluded by itself 72 hours after its onset. Target the person's \"Attack in progress\" entity."
+      "description": "Ends the log of the person's migraine in progress (an open one is saved too). No more check-ins are asked for. Every entry is concluded by itself 72 hours after its onset. Target the person's \"Attack in progress\" entity."
     },
     "check_in": {
       "name": "Check in",
-      "description": "Records how the person is doing now, on the person's newest entry that isn't concluded. Target the person's \"Attack in progress\" entity.",
+      "description": "Records how the person is doing now, on their migraine in progress. Target the person's \"Attack in progress\" entity.",
       "fields": {
         "pain": {
           "name": "Pain",
@@ -965,7 +989,7 @@
     },
     "add_dose": {
       "name": "Add dose",
-      "description": "Adds one medication dose to the person's newest entry that isn't concluded, open or saved, without rewriting the list. Target the person's \"Attack in progress\" entity.",
+      "description": "Adds one medication dose to the person's migraine in progress, open or saved, without rewriting the list. Target the person's \"Attack in progress\" entity.",
       "fields": {
         "name": {
           "name": "Medication",
@@ -1005,6 +1029,15 @@
     },
     "group_off": {
       "message": "\"{field}\" is in the {group} group, which is turned off for this person. Turn it on under Reconfigure, or leave the field out."
+    },
+    "attack_changed": {
+      "message": "That log was closed or deleted in the meantime, so this wasn't saved."
+    },
+    "entry_changed": {
+      "message": "That log was changed in the meantime, so this wasn't saved."
+    },
+    "request_id_reused": {
+      "message": "This request ID was already used for something else. Nothing was changed."
     },
     "nothing_to_update": {
       "message": "Give at least one field to update."

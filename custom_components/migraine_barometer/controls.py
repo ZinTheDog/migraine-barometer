@@ -1,11 +1,8 @@
 """What a person's device acts on: the "I'm having a migraine" button and
 the last CSV export.
 
-Until 0.0.28 this also held the built-in dashboard's drafts (medication
-picker, past-entry picker, times, severity and notes) for its select,
-number, text and date-time entities. The log card (migraine-barometer-log-card)
-calls the actions directly, so those entities were removed; storage is
-the only copy of an entry.
+The log card (migraine-barometer-log-card) calls the actions directly, so
+nothing here holds an entry: storage is the only copy.
 """
 
 from __future__ import annotations
@@ -24,7 +21,7 @@ from .log import AttackLog
 
 # Each person's last export, by sub-entry ID. Kept in hass.data, outside
 # the config entry, so it survives a reload (saving Configure, adding a
-# person) while its link still works (0.0.24). It's memory only: the
+# person) while its link still works. It's memory only: the
 # signed link is never written to storage, the recorder or Home
 # Assistant's restore-state file, so after a restart it's gone.
 DATA_LAST_EXPORTS: HassKey[dict[str, dict[str, Any]]] = HassKey(

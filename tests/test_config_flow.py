@@ -151,7 +151,7 @@ async def test_rejects_blank_place_name(hass: HomeAssistant) -> None:
 
 
 async def test_only_one_place(hass: HomeAssistant, mock_open_meteo) -> None:
-    """0.1 supports a single place."""
+    """A single place is supported."""
     await setup_place(hass)
 
     result = await _start_flow(hass)
@@ -241,9 +241,13 @@ LOG_DEFAULTS = {
     "common_triggers": False,
     "symptom_detail": False,
     "track_menstrual_cycle": False,
-    # Quiet hours (0.0.30), with their defaults.
+    # Quiet hours, with their defaults.
     "quiet_start": "22:00:00",
     "quiet_end": "07:00:00",
+    # Learning from the log, with its defaults.
+    "learn_from_log": True,
+    "learn_start_after": 6,
+    "learn_strength": "subtle",
 }
 
 
@@ -271,6 +275,7 @@ async def test_person_logging_settings(hass: HomeAssistant, mock_open_meteo) -> 
     assert subentry.data["medications"] == "Fakeprofen, Testamol"
     assert subentry.data["common_triggers"] is True
     assert subentry.data["track_menstrual_cycle"] is False
+    await hass.async_block_till_done()  # adding a person reloads the place
 
 
 
@@ -307,6 +312,7 @@ async def test_add_person_without_tracker(
     assert result["type"] is FlowResultType.CREATE_ENTRY
     (subentry,) = entry.subentries.values()
     assert dict(subentry.data) == {CONF_NAME: "Jordan", **LOG_DEFAULTS}
+    await hass.async_block_till_done()  # adding a person reloads the place
 
 
 async def test_person_name_unique_within_place(
@@ -464,8 +470,7 @@ async def test_second_v1_entry_is_not_migrated(
 
 
 async def test_migration_logs_no_names(hass: HomeAssistant, mock_open_meteo) -> None:
-    """Entry titles are people's names, so they never go in the log
-    (review for 0.0.22)."""
+    """Entry titles are people's names, so they never go in the log."""
     from unittest.mock import patch
 
     await set_fake_home(hass)

@@ -7,15 +7,25 @@ The target picker only offers this integration's entities; any entity of
 the person's device identifies the same person.
 
 Every action returns the entry's ID (and status) as response data.
+
+When a signed-in user calls one, Home Assistant's own permissions are
+checked first (_async_check_permission): control of the person's "Attack
+in progress" entity to change the log, read to list or export it. Normal
+accounts have both for everyone; read-only accounts can only read.
 """
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
+import hashlib
+import json
 from typing import Any, Final
 
 import voluptuous as vol
 
+from homeassistant.auth.models import User
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import (
     HomeAssistant,
@@ -24,6 +34,7 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
+from homeassistant.exceptions import Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.target import (
     TargetSelection,
@@ -44,6 +55,8 @@ from .checkins import (
 )
 from .const import DOMAIN
 from .log import (
+    REQUEST_KEEP,
+    STATUS_DELETED,
     STATUS_OPEN,
     STATUS_SAVED,
     as_utc,
@@ -94,6 +107,10 @@ ATTR_FUNCTION: Final = "function"
 ATTR_BACK_TO_NORMAL: Final = "back_to_normal"
 ATTR_NOTE: Final = "note"
 ATTR_KIND: Final = "kind"
+ATTR_REQUEST_ID: Final = "request_id"
+ATTR_REQUEST_AGE: Final = "request_age"
+ATTR_REQUEST_ENTRY: Final = "request_entry"
+ATTR_REQUEST_UPDATED: Final = "request_updated"
 
 _FIELD_SCHEMA: Final = {
     vol.Optional(field.key): cv.datetime if field.validator == TIME else field.validator
@@ -128,34 +145,65 @@ _RANGE_SCHEMA: Final = {
     vol.Optional(ATTR_END): _DAY_OR_TIME,
 }
 
+# For the card, on every action that changes the log (add_medication, which
+# adds a name only once anyway, isn't one). Not in services.yaml: automations
+# and scripts don't need them.
+_REQUEST: Final = {
+    # A new one for each tap that saves something; sending the same save
+    # again reuses it, and it's applied once (AttackLog.async_once).
+    vol.Optional(ATTR_REQUEST_ID): vol.All(cv.string, vol.Match(r"[\w-]{16,64}\Z")),
+    # Seconds since that tap, for a save sent again: "now" is the tap. A
+    # number of seconds, so the phone's clock doesn't have to be right.
+    vol.Optional(ATTR_REQUEST_AGE): vol.All(
+        vol.Coerce(int), vol.Range(min=0, max=int(REQUEST_KEEP.total_seconds()))
+    ),
+    # The entry the person was looking at. If the action would now change
+    # another one (that log was closed or deleted since), it's refused. For
+    # start: the one that was in progress, which it concludes ("": none).
+    vol.Optional(ATTR_REQUEST_ENTRY): cv.string,
+}
+# Actions that go to the open entry, and to the newest that isn't concluded.
+_TO_OPEN: Final = {
+    SERVICE_MEDICATION, SERVICE_AURA_ENDED, SERVICE_UPDATE, SERVICE_SAVE, SERVICE_DISCARD
+}
+_TO_CURRENT: Final = {SERVICE_CONCLUDE, SERVICE_CHECK_IN, SERVICE_ADD_DOSE}
+
+
+def _log_schema(fields: dict[Any, Any]) -> Any:
+    return cv.make_entity_service_schema({**fields, **_REQUEST})
+
+
 SCHEMAS: Final = {
-    SERVICE_START: cv.make_entity_service_schema(
+    SERVICE_START: _log_schema(
         {vol.Optional(ATTR_ONSET): cv.datetime}
     ),
-    SERVICE_MEDICATION: cv.make_entity_service_schema(
+    SERVICE_MEDICATION: _log_schema(
         {
             vol.Required(ATTR_NAME): vol.All(cv.string, vol.Length(min=1, max=100)),
             vol.Optional(ATTR_TIME): cv.datetime,
         }
     ),
-    SERVICE_AURA_ENDED: cv.make_entity_service_schema(
+    SERVICE_AURA_ENDED: _log_schema(
         {vol.Optional(ATTR_TIME): cv.datetime}
     ),
-    SERVICE_UPDATE: cv.make_entity_service_schema({**_FIELD_SCHEMA, **_END_SOURCE}),
-    SERVICE_SAVE: cv.make_entity_service_schema({}),
-    SERVICE_DISCARD: cv.make_entity_service_schema({}),
-    SERVICE_EDIT_ENTRY: cv.make_entity_service_schema(
+    SERVICE_UPDATE: _log_schema({**_FIELD_SCHEMA, **_END_SOURCE}),
+    SERVICE_SAVE: _log_schema({}),
+    SERVICE_DISCARD: _log_schema({}),
+    SERVICE_EDIT_ENTRY: _log_schema(
         {
             vol.Required(ATTR_ENTRY_ID): cv.string,
             vol.Optional(ATTR_ONSET): cv.datetime,
             vol.Optional(ATTR_CLEAR): vol.All(cv.ensure_list, [vol.In(CLEARABLE)]),
+            # The entry's "updated" time the edit was made from. If it has
+            # changed since, the edit is refused, so it can't undo that change.
+            vol.Optional(ATTR_REQUEST_UPDATED): cv.datetime,
             **_ENTRY_SCHEMA,
         }
     ),
-    SERVICE_ADD_ENTRY: cv.make_entity_service_schema(
+    SERVICE_ADD_ENTRY: _log_schema(
         {vol.Required(ATTR_ONSET): cv.datetime, **_ENTRY_SCHEMA}
     ),
-    SERVICE_DELETE_ENTRY: cv.make_entity_service_schema(
+    SERVICE_DELETE_ENTRY: _log_schema(
         {vol.Required(ATTR_ENTRY_ID): cv.string}
     ),
     SERVICE_LIST_ENTRIES: vol.Schema(
@@ -173,8 +221,8 @@ SCHEMAS: Final = {
             ),
         }
     ),
-    SERVICE_CONCLUDE: cv.make_entity_service_schema({}),
-    SERVICE_CHECK_IN: cv.make_entity_service_schema(
+    SERVICE_CONCLUDE: _log_schema({}),
+    SERVICE_CHECK_IN: _log_schema(
         {
             vol.Required(ATTR_PAIN): vol.In(PAIN),
             vol.Required(ATTR_FUNCTION): vol.In(FUNCTION),
@@ -183,8 +231,10 @@ SCHEMAS: Final = {
             vol.Optional(ATTR_NOTE): vol.All(cv.string, vol.Length(max=NOTE_MAX_LENGTH)),
         }
     ),
-    SERVICE_ADD_DOSE: cv.make_entity_service_schema(
+    SERVICE_ADD_DOSE: _log_schema(
         {
+            # For the card: this entry, instead of the newest not concluded.
+            vol.Optional(ATTR_ENTRY_ID): cv.string,
             vol.Required(ATTR_NAME): vol.All(cv.string, vol.Length(min=1, max=100)),
             vol.Optional(ATTR_TIME): cv.datetime,
         }
@@ -221,6 +271,50 @@ def _loaded(hass: HomeAssistant, entry_id: str) -> Any:
     if entry is None or entry.state is not ConfigEntryState.LOADED:
         raise error("not_loaded")
     return entry
+
+
+def may(hass: HomeAssistant, user: User, person: str, policy: str) -> bool:
+    """Whether the user may read or control a person's log: the same as for
+    their Attack in progress entity, whichever entity was targeted."""
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{person}_attack_in_progress"
+    )
+    if entity_id is None:
+        return user.permissions.access_all_entities(policy)
+    return user.permissions.check_entity(entity_id, policy)
+
+
+def _picked(hass: HomeAssistant, call: ServiceCall) -> set[str]:
+    """The entities picked in "people" or as the target."""
+    picked = set(call.data.get(ATTR_PEOPLE, []))
+    if any(key in call.data for key in cv.ENTITY_SERVICE_FIELDS):
+        selected = async_extract_referenced_entity_ids(hass, TargetSelection(call.data))
+        picked |= selected.referenced | selected.indirectly_referenced
+    return picked
+
+
+async def _async_check_permission(call: ServiceCall, policy: str) -> None:
+    """Refuse a user who may not do this to every person the call selects.
+
+    Calls without a user (automations, scripts, the integration itself) are
+    trusted, as Home Assistant does for its own actions. With nobody picked
+    an action covers everyone, including people since removed, so it needs
+    access to all entities.
+    """
+    if call.context.user_id is None:
+        return
+    user = await call.hass.auth.async_get_user(call.context.user_id)
+    if user is None:
+        raise UnknownUser(context=call.context, permission=policy)
+    if picked := _picked(call.hass, call):
+        allowed = all(
+            may(call.hass, user, person, policy)
+            for _, person in _people_of(call.hass, picked)
+        )
+    else:
+        allowed = user.permissions.access_all_entities(policy)
+    if not allowed:
+        raise Unauthorized(context=call.context, permission=policy)
 
 
 def _person(hass: HomeAssistant, call: ServiceCall) -> tuple[Any, str]:
@@ -268,11 +362,7 @@ def _selected_people(
     people's entities; a target is accepted too, for automations). With
     none picked, everyone.
     """
-    picked = set(call.data.get(ATTR_PEOPLE, []))
-    if any(key in call.data for key in cv.ENTITY_SERVICE_FIELDS):
-        selected = async_extract_referenced_entity_ids(hass, TargetSelection(call.data))
-        picked |= selected.referenced | selected.indirectly_referenced
-    if picked:
+    if picked := _picked(hass, call):
         by_place: dict[str, set[str]] = {}
         for entry_id, person in _people_of(hass, picked):
             by_place.setdefault(entry_id, set()).add(person)
@@ -283,13 +373,18 @@ def _selected_people(
     ]
 
 
+def _now(call: ServiceCall) -> datetime:
+    """When the person tapped: now, or earlier for a save sent again."""
+    return dt_util.utcnow() - timedelta(seconds=call.data.get(ATTR_REQUEST_AGE, 0))
+
+
 def _response(entry: dict[str, Any]) -> ServiceResponse:
     return {"entry_id": entry["id"], "status": entry["status"]}
 
 
 async def _async_start(call: ServiceCall) -> ServiceResponse:
     entry, person = _person(call.hass, call)
-    onset = check_not_future(call.data.get(ATTR_ONSET) or dt_util.utcnow(), "onset")
+    onset = check_not_future(call.data.get(ATTR_ONSET) or _now(call), "onset")
     data = entry.runtime_data
     snapshot = build_snapshot(
         data.weather.data, dict(entry.options), data.people[person], onset
@@ -299,7 +394,7 @@ async def _async_start(call: ServiceCall) -> ServiceResponse:
 
 async def _async_medication(call: ServiceCall) -> ServiceResponse:
     entry, person = _person(call.hass, call)
-    when = call.data.get(ATTR_TIME) or dt_util.utcnow()
+    when = call.data.get(ATTR_TIME) or _now(call)
     return _response(
         await entry.runtime_data.log.async_medication(person, call.data[ATTR_NAME], when)
     )
@@ -307,7 +402,7 @@ async def _async_medication(call: ServiceCall) -> ServiceResponse:
 
 async def _async_aura_ended(call: ServiceCall) -> ServiceResponse:
     entry, person = _person(call.hass, call)
-    when = call.data.get(ATTR_TIME) or dt_util.utcnow()
+    when = call.data.get(ATTR_TIME) or _now(call)
     return _response(await entry.runtime_data.log.async_aura_ended(person, when))
 
 
@@ -352,15 +447,18 @@ async def _async_check_in(call: ServiceCall) -> ServiceResponse:
         kind=call.data.get(ATTR_KIND),
         back_to_normal=call.data.get(ATTR_BACK_TO_NORMAL),
         note=call.data.get(ATTR_NOTE),
+        now=_now(call),
     )
     return {**_response(logged), "check_in": {**item, "time": local_iso(item["time"])}}
 
 
 async def _async_add_dose(call: ServiceCall) -> ServiceResponse:
     entry, person = _person(call.hass, call)
-    when = call.data.get(ATTR_TIME) or dt_util.utcnow()
+    when = call.data.get(ATTR_TIME) or _now(call)
     return _response(
-        await entry.runtime_data.log.async_add_dose(person, call.data[ATTR_NAME], when)
+        await entry.runtime_data.log.async_add_dose(
+            person, call.data[ATTR_NAME], when, call.data.get(ATTR_ENTRY_ID)
+        )
     )
 
 
@@ -369,7 +467,7 @@ async def _async_discard(call: ServiceCall) -> ServiceResponse:
     discarded = await entry.runtime_data.log.async_discard(person)
     # Deleted from storage, not kept with a status: health data the user
     # threw away isn't kept.
-    return {"entry_id": discarded["id"], "status": "deleted"}
+    return {"entry_id": discarded["id"], "status": STATUS_DELETED}
 
 
 async def _async_edit_entry(call: ServiceCall) -> ServiceResponse:
@@ -406,7 +504,7 @@ async def _async_add_entry(call: ServiceCall) -> ServiceResponse:
 async def _async_delete_entry(call: ServiceCall) -> ServiceResponse:
     entry, person = _person(call.hass, call)
     deleted = await entry.runtime_data.log.async_delete(person, call.data[ATTR_ENTRY_ID])
-    return {"entry_id": deleted["id"], "status": "deleted"}
+    return {"entry_id": deleted["id"], "status": STATUS_DELETED}
 
 
 def _found(
@@ -516,7 +614,7 @@ def remember_export(hass: HomeAssistant, controls: Any, result: dict[str, Any]) 
 
 async def _async_export_csv(call: ServiceCall) -> ServiceResponse:
     """Like the person's Export to CSV button when a signed-in user exports
-    exactly one person (0.0.27): that person's Last export and Download
+    exactly one person: that person's Last export and Download
     ready show the result, so the link survives a page reload. A file of
     several people or everyone isn't one person's export, so it changes no
     person's Last export; the notification and the response still have
@@ -544,7 +642,7 @@ async def async_get_dashboard(
     easy to find without Developer tools.
 
     The YAML is long, so when a signed-in user asked, the notification also
-    has a short-lived signed Download link to it as a file (0.0.23), the
+    has a short-lived signed Download link to it as a file, the
     same mechanism as CSV exports.
     """
     text, names = await dashboard.async_dashboard(hass, places, calm)
@@ -639,6 +737,62 @@ HANDLERS: Final = {
     SERVICE_ADD_DOSE: _async_add_dose,
 }
 
+# Actions that only read the log; every other one changes something.
+READ_ONLY: Final = {SERVICE_LIST_ENTRIES, SERVICE_EXPORT_CSV, SERVICE_GET_DASHBOARD}
+
+
+async def _async_once(
+    name: str, handler: Callable[[ServiceCall], Awaitable[ServiceResponse]], call: ServiceCall
+) -> ServiceResponse:
+    """The handler; with a request ID, only the first time it's used."""
+    if (request_id := call.data.get(ATTR_REQUEST_ID)) is None:
+        return await handler(call)
+    place, person = _person(call.hass, call)
+    log = place.runtime_data.log
+
+    async def apply() -> None:
+        entry_id = call.data.get(ATTR_ENTRY_ID)
+        if (seen := call.data.get(ATTR_REQUEST_UPDATED)) is not None:
+            if log.get_entry(person, entry_id)["updated"] != as_utc(seen).isoformat():
+                raise error("entry_changed")
+        wanted = call.data.get(ATTR_REQUEST_ENTRY)
+        if name == SERVICE_START and wanted is not None:
+            # The one the person saw in progress ("": none). Never conclude
+            # another one, started and saved elsewhere since.
+            current = log.current_entry(person)
+            if current is not None and current["id"] != wanted:
+                raise error("attack_changed" if log.open_entry(person) is None else "already_open")
+        elif entry_id is None and wanted is not None:
+            found = (
+                log.open_entry(person) if name in _TO_OPEN
+                else log.current_entry(person) if name in _TO_CURRENT
+                else {"id": wanted}
+            )
+            if found is None or found["id"] != wanted:
+                raise error("attack_changed")
+        await handler(call)
+
+    ignored = {
+        ATTR_REQUEST_ID, ATTR_REQUEST_AGE, ATTR_REQUEST_ENTRY, ATTR_REQUEST_UPDATED,
+        *map(str, cv.ENTITY_SERVICE_FIELDS),
+    }
+    content = {key: value for key, value in call.data.items() if key not in ignored}
+    digest = hashlib.sha256(json.dumps(content, sort_keys=True, default=str).encode())
+    return await log.async_once(request_id, person, name, digest.hexdigest(), apply)
+
+
+def _checked(
+    name: str, handler: Callable[[ServiceCall], Awaitable[ServiceResponse]]
+) -> Callable[[ServiceCall], Awaitable[ServiceResponse]]:
+    """The handler, after checking the calling user's permissions."""
+    policy = POLICY_READ if name in READ_ONLY else POLICY_CONTROL
+
+    async def handle(call: ServiceCall) -> ServiceResponse:
+        await _async_check_permission(call, policy)
+        return await _async_once(name, handler, call)
+
+    return handle
+
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
@@ -647,7 +801,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         hass.services.async_register(
             DOMAIN,
             name,
-            handler,
+            _checked(name, handler),
             schema=SCHEMAS[name],
             supports_response=SupportsResponse.OPTIONAL,
         )

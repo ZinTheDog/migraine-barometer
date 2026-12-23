@@ -22,14 +22,13 @@ from custom_components.migraine_barometer.const import (
     CONF_WEATHER_ENTITY,
 )
 
-from .conftest import NOW, setup_place, weather_calls
+from .conftest import place_value, NOW, setup_place, weather_calls
 
 WEATHER = "weather.fake_forecast"
 OPEN_METEO = "Open-Meteo (~1 km)"
 
 TEMPERATURE = "sensor.home_temperature"
 TEMPERATURE_CHANGE = "sensor.home_temperature_change_24_h"
-TEMPERATURE_RANGE = "sensor.home_temperature_range_24_h"
 HUMIDITY = "sensor.home_humidity"
 GUST = "sensor.home_max_wind_gust_24_h"
 SURFACE = "sensor.home_surface_pressure"
@@ -85,7 +84,7 @@ async def test_every_measure_works_out_of_the_box(
 
     assert value(hass, TEMPERATURE) == pytest.approx(10.0)
     assert value(hass, TEMPERATURE_CHANGE) == pytest.approx(6.0)  # 0.25 °C x 24 h
-    assert value(hass, TEMPERATURE_RANGE) == pytest.approx(6.0)
+    assert place_value(hass, "temperature", "range_24h") == pytest.approx(6.0)
     assert value(hass, HUMIDITY) == pytest.approx(70)
     assert value(hass, GUST) == pytest.approx(55.0)  # the 90 is 30 h ago
     assert value(hass, SURFACE) == pytest.approx(980.0)
@@ -107,7 +106,6 @@ async def test_nothing_without_sources_is_unavailable_not_zero(
     for entity_id in (
         TEMPERATURE,
         TEMPERATURE_CHANGE,
-        TEMPERATURE_RANGE,
         HUMIDITY,
         GUST,
         SURFACE,
@@ -282,7 +280,7 @@ async def test_temperature_change_range_and_gust_max_from_sensors(
     await hass.async_block_till_done()
 
     assert value(hass, TEMPERATURE_CHANGE) == pytest.approx(4.0)  # 12 - 8
-    assert value(hass, TEMPERATURE_RANGE) == pytest.approx(12.0)  # 15 - 3
+    assert place_value(hass, "temperature", "range_24h") == pytest.approx(12.0)  # 15 - 3
     # 70 was still the reading when the window began 24 h ago.
     assert value(hass, GUST) == pytest.approx(70.0)
 
@@ -322,7 +320,7 @@ async def test_elevation_unavailable_without_either(
 @pytest.mark.parametrize("value", ["nan", "inf", "-inf", "NaN"])
 def test_non_finite_sensor_value_is_no_reading(value: str) -> None:
     """A template sensor can report "nan" or "inf"; that's no reading, never
-    a number to compute with (review for 0.0.22)."""
+    a number to compute with."""
     from homeassistant.core import State
 
     from custom_components.migraine_barometer.measures import PRESSURE

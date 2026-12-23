@@ -1,6 +1,6 @@
 """The Migraine Barometer integration.
 
-One config entry per place (0.1 supports one, normally "Home"), with one
+One config entry per place (one is supported, normally "Home"), with one
 device for the place's readings. Each person is a config sub-entry of the
 place, with their own device for their location, travel status and
 travel readings. The
@@ -9,6 +9,7 @@ integration creates no helpers.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -25,7 +26,10 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import slugify
 
+from .card import add_card, async_setup_card, remove_card
 from .checkins import CheckInScheduler, Quiet, quiet_hours
+from .climate_history import ClimateHistory
+from .patterns import PatternTracker
 from .const import (
     CONF_DEVICE_TRACKER,
     CONF_LIGHTNING_COUNT,
@@ -90,13 +94,19 @@ class MigraineBarometerData:
     controls: dict[str, PersonControls]
     # What a change must differ in to need a reload (see _reload_key).
     reload_key: dict[str, Any] | None = None
+    # Past years at the place, for the forecast card (None when online
+    # data is off).
+    history: ClimateHistory | None = None
+    # Each person's fit of the score to their log.
+    patterns: PatternTracker | None = None
 
 
 type MigraineBarometerConfigEntry = ConfigEntry[MigraineBarometerData]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the logging actions (once, not per place)."""
+    """Register the logging actions and serve the cards (once, not per place)."""
+    await async_setup_card(hass)
     async_setup_services(hass)
     async_setup_download(hass)
     async_setup_websocket(hass)
@@ -107,6 +117,9 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: MigraineBarometerConfigEntry
 ) -> bool:
     """Set up a place and the people in it."""
+    # First, not last: a page opened while the rest waits (for Open-Meteo,
+    # say) would have no cards until it's reloaded.
+    add_card(hass)
     options = {**DEFAULT_OPTIONS, **entry.options}
     place = Place(name=entry.title, zone=entry.data.get(CONF_ZONE, HOME_ZONE))
     radius_km = options.get(CONF_TRAVEL_RADIUS) or default_radius_km(hass, options)
@@ -114,6 +127,7 @@ async def async_setup_entry(
     pool: OpenMeteoPool | None = None
     air_quality_pool: OpenMeteoPool | None = None
     place_online: dict[str, OpenMeteoCoordinator] = {}
+    history: ClimateHistory | None = None
     if options[CONF_USE_ONLINE]:
         client = OpenMeteoClient(async_get_clientsession(hass))
         pool = OpenMeteoPool(hass, entry, client.async_get_hourly)
@@ -126,12 +140,25 @@ async def async_setup_entry(
             (SERVICE_AIR_QUALITY, air_quality_pool),
         ):
             online, _ = service_pool.acquire(key, PLACE_POOL_USER)
-            # Not the "first refresh" variant on purpose: if Open-Meteo is
-            # down, setup still finishes, the user's own sensors still work,
-            # and anything without a source shows as unavailable until
-            # it's back.
-            await online.async_refresh()
             place_online[service] = online
+        # Not the "first refresh" variant on purpose: if Open-Meteo is
+        # down, setup still finishes, the user's own sensors still work,
+        # and anything without a source shows as unavailable until it's
+        # back. Both at once: Home Assistant's startup waits for this, so
+        # no answer costs the longer timeout, not the two added up.
+        await asyncio.gather(
+            *(online.async_refresh() for online in place_online.values())
+        )
+        # Read from storage only; any download waits until Home Assistant
+        # has started and runs in the background.
+        history = ClimateHistory(
+            hass,
+            entry,
+            key,
+            client.async_get_history,
+            client.async_get_air_quality_history,
+        )
+        await history.async_load()
 
     weather = PlaceCoordinator(
         hass,
@@ -159,7 +186,9 @@ async def async_setup_entry(
             if pool and air_quality_pool
             else None,
             weather.home_elevation,
+            lambda: weather.data,
         )
+        entry.async_on_unload(weather.async_add_listener(person.place_updated))
         await person.async_start()
         await person.async_refresh()
         people[subentry.subentry_id] = person
@@ -190,14 +219,25 @@ async def async_setup_entry(
             entry.async_on_unload(async_call_later(hass, left, _link_expired))
 
     entry.runtime_data = MigraineBarometerData(
-        pool, air_quality_pool, weather, people, log, controls, _reload_key(entry)
+        pool,
+        air_quality_pool,
+        weather,
+        people,
+        log,
+        controls,
+        _reload_key(entry),
+        history,
+        PatternTracker(hass, entry, history, lambda: log.entries),
     )
+    if history is not None:
+        history.async_start()
+    entry.runtime_data.patterns.async_start()
     # Adding, changing or removing a person, or saving Configure, reloads
     # the place so everything picks up the change; a change to medication
     # lists alone doesn't (see _async_entry_updated).
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
 
-    # Check-ins and the 72-hour conclusion (0.0.30). Quiet hours are read
+    # Check-ins and the 72-hour conclusion. Quiet hours are read
     # from the sub-entry each time; changing them reloads the place.
     def _quiet(person: str) -> Quiet:
         sub = entry.subentries.get(person)
@@ -216,8 +256,8 @@ async def async_setup_entry(
     return True
 
 
-# The built-in dashboard's control entities, removed in 0.0.28 now that
-# the card calls the actions directly: every select, number, text and
+# The built-in dashboard's control entities, removed
+# because the card calls the actions directly: every select, number, text and
 # date-time entity, plus these buttons and binary sensor.
 REMOVED_PLATFORMS = frozenset({"datetime", "number", "select", "text"})
 REMOVED_KEYS = frozenset(
@@ -256,7 +296,7 @@ def _remove_dashboard_controls(hass: HomeAssistant, entry: ConfigEntry) -> None:
             registry.async_remove(entity.entity_id)
 
 
-# The Travelling sensor became Outside home area in 0.0.32.
+# The Outside home area sensor used to be called Travelling.
 OLD_TRAVELLING_KEY: Final = "travelling"
 NEW_TRAVELLING_KEY: Final = "outside_home_area"
 
@@ -318,16 +358,19 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: MigraineBarometerConfigEntry
 ) -> bool:
     """Unload a place."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    remove_card(hass)
+    return True
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Bring an older entry up to version 2.2.
 
-    2.1 to 2.2 (0.0.29) hides each person's away readings once.
+    2.1 to 2.2 hides each person's away readings once.
 
     Version 1 to 2: turn an entry (one per person) into a place with that person.
-    Version 1 came from test builds 0.0.1 and 0.0.2. The entry becomes the
+    The version 1 entry becomes the
     place "Home", keeping its source options and its pressure entities'
     history; the old name and tracker become its first person. Only one
     place is supported, so any further version 1 entries are left for the
@@ -344,11 +387,11 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 def _hide_away_readings(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Hide each person's away readings once, on the upgrade to 2.2 (0.0.29).
+    """Hide each person's away readings once, on the upgrade to entry version 2.2.
 
     New installs get them hidden through entity_registry_visible_default;
-    that applies only when an entity is first registered, so entries from
-    0.0.28 or earlier are hidden here. They stay enabled and recorded. Only
+    that applies only when an entity is first registered, so those of
+    older entries are hidden here. They stay enabled and recorded. Only
     entities nobody has hidden yet are changed, and this runs once (the
     minor version records it), so a user who unhides one keeps it visible.
     """

@@ -32,9 +32,9 @@ async def test_sends_only_rounded_location_and_parameters(
         "latitude": "45.12",
         "longitude": "7.99",
         "hourly": "pressure_msl,surface_pressure,temperature_2m,"
-        "relative_humidity_2m,wind_gusts_10m",
+        "relative_humidity_2m,wind_gusts_10m,sunshine_duration,shortwave_radiation",
         "past_days": "2",
-        "forecast_days": "2",
+        "forecast_days": "5",
         "temperature_unit": "celsius",
         "wind_speed_unit": "kmh",
         "timezone": "GMT",
@@ -82,7 +82,7 @@ def _with_bad_value(payload, value):
         {"json": {"error": True, "reason": "made-up failure"}},
         {"json": open_meteo_payload(pressure_unit="furlongs")},
         {"exc": TimeoutError()},
-        # Partly broken answers (review for 0.0.22): each must be a clean
+        # Partly broken answers: each must be a clean
         # OpenMeteoError, never an unexpected-error traceback.
         {"json": {**open_meteo_payload(), "hourly_units": ["not", "a", "dict"]}},
         {"json": {**open_meteo_payload(), "hourly": ["not", "a", "dict"]}},
@@ -157,8 +157,8 @@ async def test_air_quality_request_and_units(
         "latitude": "45.12",
         "longitude": "7.99",
         "hourly": "pm2_5,nitrogen_dioxide,ozone",
-        "past_days": "2",
-        "forecast_days": "1",
+        "past_days": "3",
+        "forecast_days": "4",
         "timezone": "GMT",
         "timeformat": "unixtime",
     }
@@ -184,7 +184,7 @@ async def test_air_quality_micro_sign_is_accepted(
 
 async def test_failures_back_off_to_hourly(hass: HomeAssistant) -> None:
     """While Open-Meteo is down, the retry wait doubles from 10 minutes up to
-    the normal hour, and one success resets it (review for 0.0.22)."""
+    the normal hour, and one success resets it."""
     from datetime import timedelta
 
     from pytest_homeassistant_custom_component.common import MockConfigEntry

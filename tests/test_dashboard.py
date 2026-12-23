@@ -55,7 +55,7 @@ async def test_example_is_the_generated_dashboard(
 async def test_one_card_view_per_person(
     hass: HomeAssistant, freezer, mock_open_meteo
 ) -> None:
-    """0.0.28: each person gets a view holding only the card, pointed at
+    """Each person gets a view holding only the card, pointed at
     their Attack in progress entity. No built-in control entities, no
     theme lines, nothing private."""
     freezer.move_to(NOW)
@@ -84,9 +84,9 @@ async def test_one_card_view_per_person(
     ]
     for card in all_cards(dashboard):
         assert hass.states.get(card["person"]) is not None
-    # The notification says the card is needed, and where to get it.
-    assert "needs the Migraine Barometer Log card" in response["notification"]
-    assert "github.com/ZinTheDog/migraine-barometer-cards" in response["notification"]
+    # The card comes with the integration: nothing to download.
+    assert "github.com" not in response["notification"]
+    assert "install" not in response["notification"]
     assert "theme:" not in text and "&" not in text
     # Nothing private: no coordinates or places.
     for private in ("-33.4", "151.2", "latitude", "longitude"):
@@ -166,7 +166,7 @@ def test_theme_file() -> None:
 async def test_yaml_has_no_comments_and_the_notification_has_the_guidance(
     hass: HomeAssistant, freezer, mock_open_meteo
 ) -> None:
-    """0.0.33: Home Assistant warns that comments are lost when YAML with
+    """Home Assistant warns that comments are lost when YAML with
     comments is pasted, so the guidance is in the notification instead."""
     freezer.move_to(NOW)
     await setup_place(hass, people=[person("Alex", **ALL_GROUPS)])
@@ -174,6 +174,6 @@ async def test_yaml_has_no_comments_and_the_notification_has_the_guidance(
     assert not [line for line in response["yaml"].splitlines() if "#" in line]
     assert response["yaml"].startswith("title: Migraine\n")
     note = response["notification"]
-    assert "https://github.com/ZinTheDog/migraine-barometer-cards" in note
+    assert "reload the page" in note
     assert "Custom element doesn't exist" in note
     assert "Calm colors" in note

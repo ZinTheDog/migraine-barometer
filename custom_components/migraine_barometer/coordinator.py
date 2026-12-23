@@ -31,6 +31,7 @@ from homeassistant.core import (
     State,
     callback,
 )
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_state_report_event,
@@ -48,6 +49,7 @@ from .const import (
     PRESSURE_CHANGE_WINDOWS,
     PRESSURE_RECOMPUTE_INTERVAL,
     SERVICE_WEATHER,
+    SIGNAL_FORECAST_CHANGED,
     SOURCE_SENSOR,
     SOURCE_WEATHER,
 )
@@ -70,6 +72,7 @@ from .measures import (
     build_reading,
     open_meteo_reading,
     pressure_forecast,
+    sunlight,
 )
 from .open_meteo import (
     OpenMeteoError,
@@ -178,7 +181,9 @@ class OpenMeteoCoordinator(DataUpdateCoordinator[OpenMeteoForecast]):
             now = dt_util.utcnow()
             self.failures += 1
             self.update_interval = min(
-                OPEN_METEO_RETRY_INTERVAL * 2 ** (self.failures - 1),
+                # The power is capped too: after a day or two of failures it
+                # would be too large a number for a time span.
+                OPEN_METEO_RETRY_INTERVAL * 2 ** min(self.failures - 1, 6),
                 OPEN_METEO_UPDATE_INTERVAL,
             )
             if self.failing_since is None:
@@ -224,6 +229,7 @@ class OpenMeteoPool:
         self._coordinators: dict[LocationKey, OpenMeteoCoordinator] = {}
         self._users: dict[LocationKey, set[str]] = {}
         self._recent: dict[LocationKey, tuple[float, OpenMeteoForecast]] = {}
+        self._unlisten: dict[LocationKey, Callable[[], None]] = {}
 
     def acquire(
         self, key: LocationKey, user: str
@@ -245,6 +251,14 @@ class OpenMeteoPool:
                 self.service,
             )
             self._users[key] = set()
+            entry_id = self._entry.entry_id
+
+            @callback
+            def _updated() -> None:
+                # The forecast card's subscription checks what changed.
+                async_dispatcher_send(self._hass, SIGNAL_FORECAST_CHANGED, entry_id)
+
+            self._unlisten[key] = self._coordinators[key].async_add_listener(_updated)
         self._users[key].add(user)
         return self._coordinators[key], created
 
@@ -256,6 +270,8 @@ class OpenMeteoPool:
         users.discard(user)
         if not users:
             del self._users[key]
+            if (unlisten := self._unlisten.pop(key, None)) is not None:
+                unlisten()
             coordinator = self._coordinators.pop(key)
             if coordinator.fetched_at is not None and coordinator.data is not None:
                 self._recent[key] = (coordinator.fetched_at, coordinator.data)
@@ -268,6 +284,10 @@ class OpenMeteoPool:
             for coordinator in self._coordinators.values()
             if coordinator is not place and not coordinator.last_update_success
         )
+
+    def coordinator(self, key: LocationKey) -> OpenMeteoCoordinator | None:
+        """The coordinator for a location in use, or None."""
+        return self._coordinators.get(key)
 
     @property
     def active_locations(self) -> int:
@@ -468,6 +488,7 @@ class PlaceCoordinator(DataUpdateCoordinator[WeatherSnapshot]):
             elevation=elevation,
             elevation_source=elevation_source,
             **self._lightning(now),
+            **sunlight(forecast, now),
         )
 
     def _lightning(self, now: float) -> dict[str, Any]:

@@ -8,8 +8,9 @@ unit the caller wants (hPa for pressure).
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta, tzinfo
 
 HOUR = 3600.0
 
@@ -111,6 +112,54 @@ def value_max(series: Series, now: float, hours: float) -> float | None:
 
 # A day's average needs at least this share of the day covered by data.
 MIN_MEAN_COVERAGE = 0.75
+
+# The pressure moves the forecast card ranks: the biggest 3 h
+# and 6 h falls and the biggest 24 h rise.
+MOVE_HOURS = (3, 6, 24)
+
+
+def window_moves(
+    values: dict[float, float], ends: Iterable[float]
+) -> tuple[list[float], list[float], list[float]]:
+    """For hourly values (time -> hPa), each window ending at one of ends:
+    the 3 h fall, the 6 h fall and the 24 h rise (signed: a rise is a
+    negative fall). A window needs a value at both of its ends."""
+    found: tuple[list[float], list[float], list[float]] = ([], [], [])
+    for end in ends:
+        last = values.get(end)
+        if last is None:
+            continue
+        for index, hours in enumerate(MOVE_HOURS):
+            first = values.get(end - hours * HOUR)
+            if first is None:
+                continue
+            found[index].append(last - first if hours == 24 else first - last)
+    return found
+
+
+def moves_by_day(
+    points: Sequence[Point], zone: tzinfo
+) -> dict[date, tuple[float | None, float | None, float | None]]:
+    """Hourly pressure reduced to each local day's biggest 3 h fall, 6 h
+    fall and 24 h rise, over the windows ending that day. Each needs
+    windows ending in at least 75 % of the day's hours (23, 24 or 25)."""
+    values = {when: value for when, value in points if value is not None}
+    ends: dict[date, list[float]] = {}
+    for when, _ in points:
+        ends.setdefault(datetime.fromtimestamp(when, zone).date(), []).append(when)
+    result: dict[date, tuple[float | None, float | None, float | None]] = {}
+    for day, times in ends.items():
+        # Through timestamps: subtracting two times in the same zone
+        # ignores a clock change, so every day would be 24 hours.
+        start = datetime.combine(day, time(0), zone).timestamp()
+        end = datetime.combine(day + timedelta(days=1), time(0), zone).timestamp()
+        hours = round((end - start) / HOUR)
+        lists = window_moves(values, times)
+        result[day] = tuple(  # type: ignore[assignment]
+            round(max(found), 1) if len(found) >= MIN_MEAN_COVERAGE * hours else None
+            for found in lists
+        )
+    return result
 
 
 def time_weighted_mean(series: Series, start: float, end: float) -> float | None:

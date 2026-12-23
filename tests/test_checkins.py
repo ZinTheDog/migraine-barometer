@@ -1,4 +1,4 @@
-"""Concluding the log, check-ins, Headache eased and add_dose (0.0.30).
+"""Concluding the log, check-ins, Headache eased and add_dose.
 
 People, medications and times are all made up. Home Assistant's time
 zone is UTC here and NOW is 12:00, so the default quiet hours (22:00 to
@@ -115,7 +115,7 @@ async def test_only_an_open_entry_blocks_start(
     entry = await place(hass)
     await act(hass, "start")
     assert await error_key(hass, "start") == "already_open"
-    await act(hass, "save")  # saved, not concluded: doesn't block
+    await act(hass, "save")  # saved, not concluded: concluded by the start
     frozen.tick(timedelta(hours=1))
     await act(hass, "start")
     assert len(entry.runtime_data.log.entries) == 2
@@ -164,7 +164,7 @@ async def test_old_past_attack_is_concluded_when_added(
 async def test_past_attack_from_two_days_ago_is_concluded_as_added(
     hass: HomeAssistant, frozen, mock_open_meteo
 ) -> None:
-    """A release-test finding: it showed as In progress and would ask for
+    """Left open, it would show as In progress and ask for
     check-ins until 72 hours after its onset."""
     entry = await place(hass)
     events = async_capture_events(hass, EVENT_CHECK_IN_DUE)

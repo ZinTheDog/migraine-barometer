@@ -381,8 +381,8 @@ async def test_calendar_is_a_read_only_view(
         hass, NOW - timedelta(days=3), NOW + timedelta(hours=1)
     )
     assert [e.summary for e in events] == ["Migraine (severity 6/10)", "Migraine"]
-    # Saved but not concluded counts as still going (0.0.30); concluding
-    # it ends it. The past attack was concluded as it was added (0.0.33).
+    # Saved but not concluded counts as still going; concluding
+    # it ends it. The past attack was concluded as it was added.
     assert hass.states.get(CALENDAR).state == "on"
     await act(hass, "conclude")
     await hass.async_block_till_done()
@@ -432,8 +432,7 @@ async def test_removed_persons_entries_are_kept_and_labelled(
     hass: HomeAssistant, frozen, mock_open_meteo, media
 ) -> None:
     """Removing a person keeps their saved attacks (nothing is silently
-    deleted); lists and exports for everyone show them as a removed person
-    (review for 0.0.22)."""
+    deleted); lists and exports for everyone show them as a removed person."""
     entry = await place(hass)
     await act(hass, "add_entry", onset=ago(days=2), headache_severity=4)
     await act(hass, "add_entry", target=JORDAN_ATTACK, onset=ago(days=1))
@@ -538,7 +537,7 @@ async def test_export_is_never_under_www(hass: HomeAssistant, tmp_path: Path) ->
     hass.config.media_dirs = {}
     with pytest.raises(HomeAssistantError) as caught:
         media_folder(hass)
-    # Translated, like every error a user can see (review for 0.0.22).
+    # Translated, like every error a user can see.
     assert caught.value.translation_key == "no_media_folder"
     hass.config.media_dirs = {"local": str(tmp_path / "media")}
     folder = media_folder(hass)

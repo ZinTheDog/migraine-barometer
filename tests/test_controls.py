@@ -1,4 +1,4 @@
-"""A person's entities after 0.0.28: what's kept, the Start button, and
+"""A person's entities: what's kept, the Start button, and
 the clean-up of the old built-in dashboard's control entities on upgrade.
 All names and values are made up.
 """
@@ -19,7 +19,7 @@ ALEX = "person.alex"
 ALL_GROUPS = {"basics": True, "common_triggers": True, "symptom_detail": True}
 DOMAIN = "migraine_barometer"
 
-# The old dashboard's control entities (removed in 0.0.28), by key.
+# The old dashboard's control entities (since removed), by key.
 OLD_CONTROLS = {
     "select": ["medication", "past_entry"],
     "number": ["severity", "entry_severity"],
@@ -42,6 +42,8 @@ KEPT = {
     ("sensor", "days_since_last_attack"),
     ("sensor", "attacks_last_30_days"),
     ("sensor", "last_export"),
+    ("sensor", "pressure_where_you_are"),
+    ("sensor", "pressure_where_you_are_change_24h"),
 }
 
 
@@ -78,7 +80,8 @@ def person_entities(hass: HomeAssistant, entry, person_id: str) -> list[er.Regis
 async def test_person_has_core_and_away_entities_only(
     hass: HomeAssistant, frozen, mock_open_meteo
 ) -> None:
-    """33 per person: 10 core (log, travel, Start, Export) and 23 away
+    """29 per person: 12 core (log, travel, Start, Export, Pressure where
+    you are) and 17 away
     readings. No select, number, text or date-time entities at all."""
     entry = await place(hass)
     person_id = next(iter(entry.subentries))
@@ -87,8 +90,8 @@ async def test_person_has_core_and_away_entities_only(
     away = {k for k in keys if k[1].startswith("away_")}
     assert keys - away == KEPT
     assert all(domain == "sensor" for domain, _ in away)
-    assert len(entities) == 33
-    assert len([e for e in entities if "_away_" in e.unique_id]) == 23
+    assert len(entities) == 29
+    assert len([e for e in entities if "_away_" in e.unique_id]) == 17
     assert set(Counter(e.domain for e in entities)) == {
         "binary_sensor", "button", "calendar", "sensor",
     }
@@ -117,7 +120,7 @@ async def test_start_button_opens_an_attack(
 async def test_upgrade_removes_the_old_dashboard_controls(
     hass: HomeAssistant, frozen, mock_open_meteo
 ) -> None:
-    """An entry from 0.0.27 or earlier has the control entities in the
+    """An entry from the old dashboard's time has the control entities in the
     entity registry. After setup none are left (no "unavailable" leftovers),
     while the kept entities and anything not the integration's own stay."""
     await set_fake_home(hass)
@@ -169,10 +172,10 @@ async def test_upgrade_removes_the_old_dashboard_controls(
     assert hass.states.get(start).state == "unknown"  # a working button
     assert registry.async_get(other) is not None
     entities = person_entities(hass, entry, person_id)
-    assert len(entities) == 33
+    assert len(entities) == 29
     assert all(hass.states.get(e.entity_id) is not None for e in entities)
 
     # A reload finds nothing more to remove.
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert len(person_entities(hass, entry, person_id)) == 33
+    assert len(person_entities(hass, entry, person_id)) == 29

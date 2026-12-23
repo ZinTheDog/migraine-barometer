@@ -26,8 +26,7 @@ AWAY_SPOT = {"latitude": -33.4567, "longitude": 151.2345}  # rounds to -33.46, 1
 SAME_SPOT = {"latitude": -33.4612, "longitude": 151.2299}  # also -33.46, 151.23
 AWAY_SENSORS = [
     "sensor.alex_away_pressure",
-    *(f"sensor.alex_away_pressure_change_{h}_h" for h in (3, 6, 12, 24, 48)),
-    "sensor.alex_away_pressure_range_24_h",
+    "sensor.alex_away_pressure_change_24_h",
     "sensor.alex_away_forecast_pressure_change_next_24_h",
 ]
 
@@ -101,9 +100,10 @@ async def test_no_tracker_is_always_at_the_place(
 async def test_unknown_tracker_means_home(
     hass: HomeAssistant, frozen, mock_open_meteo, lost
 ) -> None:
-    set_tracker(hass, ALEX, "not_home", **AWAY_SPOT)
+    """Unless they were travelling (test_bug_hunt_round2.py)."""
+    set_tracker(hass, ALEX, "not_home", **spot_km(5))
     entry = await setup_place(hass, people=[person("Alex", person_entity=ALEX)])
-    assert travelling(hass).state == "on"
+    assert travelling(hass).state == "off"
 
     await move(hass, lost)
 
@@ -164,7 +164,8 @@ async def test_outside_the_radius_and_back(
     assert travelling(hass).state == "on"
     assert requests_for(mock_open_meteo, "-33.46") == 1
     assert float(hass.states.get("sensor.alex_away_pressure").state) == 1010.0
-    assert float(hass.states.get("sensor.alex_away_pressure_change_3_h").state) == 1.5
+    away = entry.runtime_data.people[next(iter(entry.subentries))].data.away
+    assert away.value("pressure", "change_3h") == 1.5
     attrs = hass.states.get("sensor.alex_away_pressure").attributes
     assert attrs["source"] == "Open-Meteo (~1 km)"
     assert pool.active_locations == 2
@@ -250,7 +251,7 @@ async def test_travelling_survives_a_restart_inside_the_band(
     assert not away_unavailable(hass)
 
 
-async def test_restored_travelling_ends_when_tracker_unknown(
+async def test_restored_travelling_is_kept_while_tracker_unknown(
     hass: HomeAssistant, frozen, mock_open_meteo
 ) -> None:
     mock_restore_cache(hass, [State("binary_sensor.alex_outside_home_area", "on")])
@@ -258,8 +259,10 @@ async def test_restored_travelling_ends_when_tracker_unknown(
 
     await setup_place(hass, people=[person("Alex", person_entity=ALEX)])
 
-    assert location(hass).state == "Home"
-    assert travelling(hass).state == "off"
+    assert location(hass).state == "Away"
+    assert location(hass).attributes["assumed"] is True
+    assert travelling(hass).state == "on"
+    assert away_unavailable(hass)  # where isn't known
 
 
 async def test_restored_travelling_waits_for_the_tracker_at_startup(
@@ -334,8 +337,8 @@ async def test_same_spot_again_within_the_hour_is_not_fetched_again(
     await setup_place(hass, people=[person("Alex", person_entity=ALEX)])
     assert requests_for(mock_open_meteo, "-33.46") == 1
 
-    # The tracker drops out (home data), then comes back at the same spot.
-    await move(hass, STATE_UNAVAILABLE)
+    # Home (home data), then back at the same spot.
+    await move(hass, "home")
     frozen.tick(600)
     await move(hass, "not_home", **AWAY_SPOT)
     assert travelling(hass).state == "on"
@@ -343,7 +346,7 @@ async def test_same_spot_again_within_the_hour_is_not_fetched_again(
     assert requests_for(mock_open_meteo, "-33.46") == 1
 
     # More than an hour after the first request: asked again.
-    await move(hass, STATE_UNAVAILABLE)
+    await move(hass, "home")
     frozen.tick(3000)
     await move(hass, "not_home", **AWAY_SPOT)
     assert requests_for(mock_open_meteo, "-33.46") == 2
@@ -408,7 +411,9 @@ async def test_away_readings_include_every_measure_and_elevation(
 
     assert away("temperature") == pytest.approx(10.0)
     assert away("temperature_change_24_h") == pytest.approx(6.0)
-    assert away("temperature_range_24_h") == pytest.approx(6.0)
+    entry = hass.config_entries.async_entries("migraine_barometer")[0]
+    snap = entry.runtime_data.people[next(iter(entry.subentries))].data.away
+    assert snap.value("temperature", "range_24h") == pytest.approx(6.0)
     assert away("humidity") == pytest.approx(70)
     assert away("max_wind_gust_24_h") == pytest.approx(55.0)
     assert away("surface_pressure") == pytest.approx(980.0)
@@ -463,7 +468,7 @@ async def test_elevation_change_uses_the_fallback_home_elevation(
 async def test_travelling_sensor_keeps_its_entity_after_the_rename(
     hass: HomeAssistant, mock_open_meteo
 ) -> None:
-    """0.0.32: Travelling became Outside home area. An existing install
+    """Outside home area used to be called Travelling. An existing install
     keeps the same entity (ID and history), with the new unique ID, and
     doesn't get a second one; a second start changes nothing."""
     from homeassistant.helpers import entity_registry as er
@@ -520,3 +525,26 @@ async def test_new_install_gets_the_new_entity_id(hass: HomeAssistant, mock_open
     await setup_place(hass, people=[person("Alex", person_entity=ALEX)])
     assert hass.states.get("binary_sensor.alex_outside_home_area") is not None
     assert hass.states.get("binary_sensor.alex_travelling") is None
+
+
+@pytest.mark.parametrize(("state", "attributes", "expected"), [
+    ("not_home", {}, True),  # away, no position: home weather, and say so
+    ("not_home", {"latitude": -33.4567, "longitude": 151.2345}, False),  # travelling
+    ("home", {}, False),
+])
+async def test_home_fallback_when_away_without_a_position(
+    hass: HomeAssistant, frozen, mock_open_meteo, state, attributes, expected
+) -> None:
+    """The forecast card says "Away, showing home weather" instead of "At
+    home" when the tracker says away but gives no position."""
+    from custom_components.migraine_barometer.forecast_api import forecast_state
+
+    set_tracker(hass, ALEX, state, **attributes)
+    entry = await setup_place(hass, people=[person("Alex", person_entity=ALEX)])
+    (subentry_id, who), = entry.runtime_data.people.items()
+    assert who.data.home_fallback is expected
+    assert forecast_state(hass, entry, subentry_id)["home_fallback"] is expected
+
+    # Coming home clears it.
+    await move(hass, "home")
+    assert forecast_state(hass, entry, subentry_id)["home_fallback"] is False

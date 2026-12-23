@@ -63,7 +63,7 @@ async def test_every_unit_choice(hass: HomeAssistant, frozen, mock_open_meteo) -
     )
 
     assert shown(hass, "sensor.home_pressure") == (pytest.approx(29.83, abs=0.01), "inHg")
-    assert shown(hass, "sensor.home_pressure_change_3_h")[1] == "inHg"
+    assert shown(hass, "sensor.home_pressure_change_24_h")[1] == "inHg"
     assert shown(hass, "sensor.home_surface_pressure")[1] == "inHg"
     assert shown(hass, "sensor.home_max_wind_gust_24_h") == (
         pytest.approx(15.28, abs=0.01),  # 55 km/h
@@ -178,7 +178,7 @@ def test_no_entity_registry_internals() -> None:
 async def test_temperature_differences_are_not_converted_as_temperatures(
     hass: HomeAssistant, frozen, mock_open_meteo
 ) -> None:
-    """Regression for 0.0.23 (fix 6). On a US customary system, 10 °C is
+    """On a US customary system, 10 °C is
     50 °F, but a 6 °C change or range is 10.8 °F (×1.8, no 32° offset),
     never 42.8 °F. Synthetic data: 10 °C now, rising 0.25 °C an hour.
 
@@ -193,11 +193,7 @@ async def test_temperature_differences_are_not_converted_as_temperatures(
 
     assert shown(hass, TEMPERATURE) == (pytest.approx(50.0), "°F")
     assert shown(hass, TEMPERATURE_CHANGE) == (pytest.approx(10.8), "°F")
-    assert shown(hass, "sensor.home_temperature_range_24_h") == (
-        pytest.approx(10.8),
-        "°F",
-    )
-    for entity_id in (TEMPERATURE_CHANGE, "sensor.home_temperature_range_24_h"):
+    for entity_id in (TEMPERATURE_CHANGE,):
         assert hass.states.get(entity_id).attributes["device_class"] == (
             "temperature_delta"
         )

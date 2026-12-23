@@ -159,7 +159,7 @@ async def test_entry_shape_without_coordinates_or_snapshot(
     assert set(result) == {
         "entry_id", "status", "onset", "aura_end", "medications", "fields",
         "created", "updated", "conditions", "summary",
-        # 0.0.30: concluding, Headache eased's source, and check-ins.
+        # Concluding, Headache eased's source, and check-ins.
         "concluded_at", "concluded_by", "end_time_source", "checkins",
         "check_in_due", "next_check_in",
     }
@@ -257,7 +257,8 @@ async def test_subscribe_fires_on_every_change_and_unsubscribes(
     await act(hass, "delete_entry", entry_id=added["entry_id"])
     assert await next_change() == [added["entry_id"]]
     second = await act(hass, "start")
-    assert await next_change() == [second["entry_id"]]
+    # The saved one was concluded by it.
+    assert await next_change() == [second["entry_id"], started["entry_id"]]
     await act(hass, "discard")
     assert await next_change() == [second["entry_id"]]
 
@@ -300,10 +301,11 @@ async def test_subscribe_survives_a_reload_and_stops_on_close(
     def listeners() -> int:
         return len(hass.data.get("dispatcher", {}).get(SIGNAL_LOG_CHANGED, {}))
 
-    assert listeners() == 1
+    # The subscription, and the forecast card's pattern tracker.
+    assert listeners() == 2
     await client.close()
     await hass.async_block_till_done()
-    assert listeners() == 0
+    assert listeners() == 1
 
 
 async def test_subscribe_unknown_entity(hass: HomeAssistant, frozen, hass_ws_client) -> None:

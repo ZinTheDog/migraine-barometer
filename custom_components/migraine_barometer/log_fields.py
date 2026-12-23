@@ -21,7 +21,7 @@ from homeassistant.helpers import config_validation as cv
 # Person settings (stored in the person sub-entry's data).
 CONF_MEDICATIONS: Final = "medications"
 # Core is always on and isn't a setting: onset, medications and aura end
-# (top-level in an entry), and since 0.0.26 the end time ("Attack over").
+# (top-level in an entry), and the end time ("Attack over").
 GROUP_CORE: Final = "core"
 GROUP_BASICS: Final = "basics"
 GROUP_TRIGGERS: Final = "common_triggers"
@@ -102,7 +102,7 @@ class LogField:
 
 
 FIELDS: Final[tuple[LogField, ...]] = (
-    # Core (always on). Was in Symptom detail before 0.0.26.
+    # Core (always on).
     LogField("end_time", GROUP_CORE, TIME, kind=TIME),
     # Basics
     LogField("aura_side", GROUP_BASICS, vol.In(AURA_SIDES), kind=SELECT, options=AURA_SIDES),

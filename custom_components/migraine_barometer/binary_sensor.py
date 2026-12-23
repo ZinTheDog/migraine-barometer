@@ -29,7 +29,7 @@ from .travel import display_unit, from_km
 
 PARALLEL_UPDATES = 0
 
-# Called "Travelling" (key "travelling") before 0.0.32; existing entities
+# Once called "Travelling" (key "travelling"); entities from then
 # are moved to the new unique ID at setup (__init__.py), keeping their
 # entity ID and history.
 TRAVELLING_DESCRIPTION = BinarySensorEntityDescription(

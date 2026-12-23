@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "No npm packages: this file only tells Node to treat the .js files as ES modules for node --check and node --test."
+}
