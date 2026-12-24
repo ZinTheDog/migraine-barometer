@@ -86,7 +86,6 @@ SERVICE_CONCLUDE: Final = "conclude"
 SERVICE_CHECK_IN: Final = "check_in"
 SERVICE_ADD_DOSE: Final = "add_dose"
 ATTR_CALM_THEME: Final = "calm_theme"
-DASHBOARD_NOTIFICATION: Final = f"{DOMAIN}_dashboard"
 DASHBOARD_TITLE: Final = "Migraine Barometer dashboard"
 
 ATTR_ONSET: Final = "onset"

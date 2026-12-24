@@ -5,6 +5,28 @@ What changed for someone using Migraine Barometer, newest first.
 > Settings, entities and the dashboard can still change between 0.x
 > versions. Your logged attacks are kept.
 
+## 0.2.1
+Small fixes to setup and the guides.
+
+- **A warning for swapped pressure sensors:** if a sensor picked as
+  sea-level pressure reads like station (absolute) pressure, setup and
+  Configure now say so. You can change it or keep it. It stays quiet when it
+  can't tell, such as near sea level or with online data turned off. The two
+  pressure fields also explain the difference better.
+- **The last setup screen says to reload the page**, so the cards show up in
+  the card picker.
+- **A new tip in the README:** show each person only their own cards.
+- **Setup buttons:** the README now has a button that starts setup, and the
+  Marketplace button uses the newer link.
+- **Less work for your Home Assistant and your screen:** the Forecast card
+  redraws only when something it shows changes, or once a minute. Readings
+  from sensors that report often, such as every minute, are worked out much
+  faster.
+- The logo is centered on the Marketplace page.
+- **Still known:** a page opened while Home Assistant is starting can show
+  "Configuration error" until you reload it. It's
+  [a Home Assistant issue](https://github.com/home-assistant/frontend/issues/56060).
+
 ## 0.2.0
 The dashboard cards now come with the integration, so there's one thing to
 install and update.

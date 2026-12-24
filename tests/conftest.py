@@ -45,12 +45,6 @@ OPEN_METEO_ELEVATION = 250.0
 
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    """Let tests load integrations from custom_components/."""
-    return
-
-
-@pytest.fixture(autouse=True)
 def no_history_download(request):
     """The forecast card's history download is off unless a test asks for
     it (mark it with @pytest.mark.history), so other tests' request counts
@@ -190,7 +184,7 @@ async def setup_place(
     hass: HomeAssistant, people: list[dict[str, Any]] | None = None, **options: Any
 ):
     """Add and set up a place called "Home", with optional people."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
 
     await set_fake_home(hass)
     entry = MockConfigEntry(

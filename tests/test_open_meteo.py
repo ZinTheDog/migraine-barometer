@@ -187,7 +187,7 @@ async def test_failures_back_off_to_hourly(hass: HomeAssistant) -> None:
     the normal hour, and one success resets it."""
     from datetime import timedelta
 
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.migraine_barometer.const import DOMAIN
     from custom_components.migraine_barometer.coordinator import (

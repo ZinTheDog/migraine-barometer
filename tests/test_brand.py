@@ -23,7 +23,7 @@ def test_brand_images_are_square_pngs() -> None:
 
 
 async def test_home_assistant_serves_the_icon(
-    hass: HomeAssistant, hass_client, enable_custom_integrations
+    hass: HomeAssistant, hass_client
 ) -> None:
     assert await async_setup_component(hass, "brands", {})
     client = await hass_client()

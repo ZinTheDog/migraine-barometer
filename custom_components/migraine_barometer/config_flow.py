@@ -70,7 +70,8 @@ from .lightning import (
     WINDOW_HOURS_RANGE,
 )
 from .log_fields import CONF_MEDICATIONS, GROUP_DEFAULTS, GROUPS, medication_list
-from .measures import MEASURES
+from .measures import MEASURES, PRESSURE
+from .pressure_check import async_station_sensors
 from .units import DEFAULT_UNITS, FOLLOW_HA, UNIT_CHOICES
 from .travel import RADIUS_LIMITS, display_unit, default_radius_km, from_km, to_km
 
@@ -293,6 +294,15 @@ def _check_sources(
     return options, {}
 
 
+async def _station_sensors(
+    hass: HomeAssistant, options: Mapping[str, Any]
+) -> list[str]:
+    """Sensors picked as sea-level pressure that look like station ones."""
+    return await async_station_sensors(
+        hass, options[PRESSURE.option], options[CONF_USE_ONLINE]
+    )
+
+
 class MigraineBarometerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up a place. Version 2: places with people as sub-entries."""
 
@@ -302,6 +312,11 @@ class MigraineBarometerConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         """Start with nothing entered."""
         self._data: dict[str, Any] = {}
+        # What was entered on the sources screen, and the options made from
+        # it, kept while the pressure warning is shown.
+        self._input: dict[str, Any] | None = None
+        self._options: dict[str, Any] = {}
+        self._station_names = ""
 
     @staticmethod
     @callback
@@ -349,19 +364,38 @@ class MigraineBarometerConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             options, errors = _clean_sources(user_input)
             if not errors:
-                return self.async_create_entry(
-                    title=self._data[CONF_NAME],
-                    data=self._data,
-                    options={**options, **_clean_units(user_input)},
-                )
+                self._input = user_input
+                self._options = {**options, **_clean_units(user_input)}
+                if names := await _station_sensors(self.hass, options):
+                    self._station_names = ", ".join(names)
+                    return await self.async_step_station_pressure()
+                return await self.async_step_keep_sensors()
 
         return self.async_show_form(
             step_id="sources",
             data_schema=self.add_suggested_values_to_schema(
                 _sources_schema(self.hass, {}).extend(UNITS_SCHEMA.schema),
-                user_input or {**DEFAULT_OPTIONS, **DEFAULT_UNITS},
+                user_input or self._input or {**DEFAULT_OPTIONS, **DEFAULT_UNITS},
             ),
             errors=errors,
+        )
+
+    async def async_step_station_pressure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """A warning, not a block: change the sensors or keep them."""
+        return self.async_show_menu(
+            step_id="station_pressure",
+            menu_options=["sources", "keep_sensors"],
+            description_placeholders={"sensors": self._station_names},
+        )
+
+    async def async_step_keep_sensors(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add the place with the sources as picked."""
+        return self.async_create_entry(
+            title=self._data[CONF_NAME], data=self._data, options=self._options
         )
 
 
@@ -370,6 +404,13 @@ class OptionsFlowHandler(OptionsFlow):
 
     Saving reloads the place through its update listener (in __init__.py).
     """
+
+    def __init__(self) -> None:
+        """Start with nothing entered."""
+        # As in the setup flow: kept while the pressure warning is shown.
+        self._input: dict[str, Any] | None = None
+        self._options: dict[str, Any] = {}
+        self._station_names = ""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -394,10 +435,15 @@ class OptionsFlowHandler(OptionsFlow):
                 for key in UNIT_CHOICES:
                     if key in self.config_entry.options:
                         options[key] = self.config_entry.options[key]
-                return self.async_create_entry(data=options)
+                self._input = user_input
+                self._options = options
+                if names := await _station_sensors(self.hass, options):
+                    self._station_names = ", ".join(names)
+                    return await self.async_step_station_pressure()
+                return await self.async_step_keep_sensors()
 
-        if user_input is not None:
-            current = user_input
+        if (entered := user_input or self._input) is not None:
+            current = entered
         else:
             current = {**DEFAULT_OPTIONS, **self.config_entry.options}
             radius_km = current.get(CONF_TRAVEL_RADIUS) or default_radius_km(
@@ -411,6 +457,22 @@ class OptionsFlowHandler(OptionsFlow):
             ),
             errors=errors,
         )
+
+    async def async_step_station_pressure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """A warning, not a block: change the sensors or keep them."""
+        return self.async_show_menu(
+            step_id="station_pressure",
+            menu_options=["init", "keep_sensors"],
+            description_placeholders={"sensors": self._station_names},
+        )
+
+    async def async_step_keep_sensors(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Save the sources as picked."""
+        return self.async_create_entry(data=self._options)
 
 
 class PersonFlowHandler(ConfigSubentryFlow):

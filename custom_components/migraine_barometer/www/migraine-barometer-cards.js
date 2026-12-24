@@ -15,7 +15,7 @@
  * It stores nothing in the browser and never shows coordinates.
  */
 
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.2.1";
 const DOMAIN = "migraine_barometer";
 const TAG = "migraine-barometer-log-card";
 const EDITOR_TAG = "migraine-barometer-log-card-editor";
@@ -4083,22 +4083,21 @@ const FOOTER_NO_FALL =
 
 // Groups this card knows. Any other group in a reply is ignored.
 // Temperature is split into summer_warmth (which counts in any season) and
-// winter_cold, and pressure into four signs. The older names "temperature"
-// and "pressure" are still accepted.
+// winter_cold, and pressure into four signs. "pressure" stands for all four
+// when none could be compared.
 const FORECAST_GROUPS = {
   pressure: "air pressure",
   fall_6h: "the 6-hour pressure fall",
   fall_3h: "the 3-hour pressure fall",
   daily_fall: "the change in daily average pressure",
   rise_24h: "the 24-hour pressure rise",
-  temperature: "temperature",
   warmth: "warmth",
   summer_warmth: "summer warmth",
   winter_cold: "winter cold",
   air_quality: "air quality",
 };
 const PRESSURE_GROUPS = ["pressure", "fall_6h", "fall_3h", "daily_fall", "rise_24h"];
-const TEMPERATURE_GROUPS = ["temperature", "warmth", "summer_warmth", "winter_cold"];
+const TEMPERATURE_GROUPS = ["warmth", "summer_warmth", "winter_cold"];
 const NOT_COMPARED_WHY = {
   no_forecast: "the forecast doesn't cover the whole day",
   no_next_day: "it needs the next day's forecast",
@@ -4380,7 +4379,6 @@ const PATTERN_GROUPS = {
   daily_fall: "Unusual falls in daily average pressure",
   rise_24h: "Very large 24-hour pressure rises",
   warmth: "Unusually warm days for the time of year",
-  temperature: "Unusual temperatures for the time of year",
   summer_warmth: "Unusually warm summer days",
   winter_cold: "Unusually cold winter days",
   air_quality: "Higher ozone or nitrogen dioxide",
@@ -4674,11 +4672,9 @@ const DEFAULT_FORECAST_TITLE = "Migraine Barometer";
 
 /**
  * Whether the header row shows: show_header (default on).
- * A card saved with the older show_name: false hides it too.
  */
 function showHeader(config) {
-  if (config?.show_header !== undefined) return config.show_header !== false;
-  return config?.show_name !== false;
+  return config?.show_header !== false;
 }
 
 /**
@@ -5481,8 +5477,30 @@ class MigraineBarometerForecastCard extends HTMLElement {
       oldConnection?.removeEventListener?.("ready", this._onReady);
       if (this.isConnected) hass?.connection?.addEventListener?.("ready", this._onReady);
     }
+    // Home Assistant sets hass on every state change in the house, and
+    // building the page takes a while: only when something it shows from
+    // hass, or the minute, has changed. Everything else that changes the
+    // card calls _render() itself.
     if (first || this._for !== this._entity) this._reload(true);
-    else this._render();
+    else if (this._seen !== this._inputs()) this._render();
+  }
+
+  /**
+   * Everything the page is built from that doesn't come with its own
+   * _render(). Keep in step with renderForecast, renderQuick and their
+   * helpers (a test checks): a missing item would leave old text on screen.
+   * The theme isn't here: markLight sets it on every set hass.
+   */
+  _inputs() {
+    const locale = this._hass?.locale;
+    return JSON.stringify([
+      locale?.language,
+      locale?.time_zone,
+      locale?.time_format,
+      this._hass?.config?.time_zone,
+      Boolean(this._hass?.entities?.[this._entity]),
+      Math.floor(Date.now() / 60000), // the page tells the time of day
+    ]);
   }
 
   getCardSize() {
@@ -5705,7 +5723,10 @@ class MigraineBarometerForecastCard extends HTMLElement {
 
   _render() {
     if (!this._config || !this.shadowRoot) return;
+    // Taken first, saved after: a failed build is tried again.
+    const seen = this._inputs();
     const html = this._hass ? this._body() : "";
+    this._seen = seen;
     if (html === this._html) return;
     this._html = html;
     if (!this._frame) {
@@ -5810,11 +5831,7 @@ ${check("calm", Boolean(c.calm), "Calm colors", "(dim navy and amber, inside thi
     if (config.view !== "full") delete config.view;
     if (config.show_strip !== false) delete config.show_strip;
     if (config.show_score !== false) delete config.show_score;
-    // The older show_name becomes show_header; saved only when off.
-    const header = showHeader(config);
-    delete config.show_name;
-    if (header) delete config.show_header;
-    else config.show_header = false;
+    if (config.show_header !== false) delete config.show_header;
     if (!config.calm) delete config.calm;
     this._config = config;
     this._key = JSON.stringify([listPeople(this._hass), listPlaces(this._hass), config]); // it's on the screen already

@@ -13,7 +13,7 @@ from homeassistant.const import EVENT_CALL_SERVICE, STATE_UNAVAILABLE, STATE_UNK
 from homeassistant.core import CoreState, HomeAssistant, State
 from homeassistant.util.unit_conversion import DistanceConverter
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
-from pytest_homeassistant_custom_component.common import mock_restore_cache
+from pytest_homeassistant.common import mock_restore_cache
 
 from custom_components.migraine_barometer.const import CONF_TRAVEL_RADIUS, CONF_USE_ONLINE
 from custom_components.migraine_barometer.travel import distance_km
@@ -463,61 +463,6 @@ async def test_elevation_change_uses_the_fallback_home_elevation(
     assert float(
         hass.states.get("sensor.alex_away_elevation_change_from_home").state
     ) == pytest.approx(0.0)
-
-
-async def test_travelling_sensor_keeps_its_entity_after_the_rename(
-    hass: HomeAssistant, mock_open_meteo
-) -> None:
-    """Outside home area used to be called Travelling. An existing install
-    keeps the same entity (ID and history), with the new unique ID, and
-    doesn't get a second one; a second start changes nothing."""
-    from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-    from .conftest import set_fake_home
-
-    await set_fake_home(hass)
-    hass.states.async_set(ALEX, "home")
-    entry = MockConfigEntry(
-        domain="migraine_barometer",
-        title="Home",
-        unique_id="home",
-        version=2,
-        minor_version=2,
-        data={"name": "Home", "zone": "zone.home"},
-        options={},
-        subentries_data=[person("Alex", person_entity=ALEX)],
-    )
-    entry.add_to_hass(hass)
-    subentry_id = next(iter(entry.subentries))
-    registry = er.async_get(hass)
-    old = registry.async_get_or_create(
-        "binary_sensor",
-        "migraine_barometer",
-        f"{subentry_id}_travelling",
-        config_entry=entry,
-        config_subentry_id=subentry_id,
-        suggested_object_id="alex_travelling",
-    )
-    assert old.entity_id == "binary_sensor.alex_travelling"
-
-    for _ in range(2):  # the first start migrates; the second finds it done
-        if entry.state.name == "LOADED":
-            assert await hass.config_entries.async_reload(entry.entry_id)
-        else:
-            assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-        mine = [
-            e
-            for e in er.async_entries_for_config_entry(registry, entry.entry_id)
-            if e.domain == "binary_sensor" and e.unique_id.startswith(subentry_id)
-            and e.unique_id.endswith(("_travelling", "_outside_home_area"))
-        ]
-        assert [(e.entity_id, e.unique_id) for e in mine] == [
-            ("binary_sensor.alex_travelling", f"{subentry_id}_outside_home_area")
-        ]
-        assert hass.states.get("binary_sensor.alex_travelling") is not None
-        assert hass.states.get("binary_sensor.alex_outside_home_area") is None
 
 
 async def test_new_install_gets_the_new_entity_id(hass: HomeAssistant, mock_open_meteo) -> None:

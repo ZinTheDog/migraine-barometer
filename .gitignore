@@ -23,3 +23,6 @@ secrets.yaml
 .idea/
 .DS_Store
 Thumbs.db
+
+# Home Assistant's test package writes its config here.
+tests/testing_config/

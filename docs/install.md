@@ -215,7 +215,9 @@ A page that's opened while Home Assistant is still starting can show
 reloaded. Wait until Home Assistant has started, then reload the page, or
 fully close and reopen the app. Your log isn't affected. Pages that were
 already open during the restart keep their cards. A wall tablet that reloads
-itself right after a restart is the most likely to show this.
+itself right after a restart is the most likely to show this. It's a Home
+Assistant issue that affects any integration that adds its own cards:
+[home-assistant/frontend#56060](https://github.com/home-assistant/frontend/issues/56060).
 
 **"Now" or a save is refused right after a tap**
 The clock on your phone or computer may be a little behind Home Assistant's.

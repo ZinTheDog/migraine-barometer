@@ -35,8 +35,8 @@
           "lightning_count_mode": "How does this counter count?"
         },
         "data_description": {
-          "pressure_sensors": "Sea-level (relative) pressure, as most weather stations and weather services report it. Drives the pressure change windows. Drag to change the order.",
-          "surface_pressure_sensors": "Optional. The unadjusted pressure where the sensor is (often called absolute or station pressure), not sea-level. Without one, online data is used.",
+          "pressure_sensors": "Sea-level (relative) pressure, as most weather stations and weather services report it. Drives the pressure change windows. Drag to change the order. Station (absolute) pressure goes in the next field instead, such as the WeatherFlow integration's Air pressure or WeatherFlow Cloud's Pressure station.",
+          "surface_pressure_sensors": "Optional. The unadjusted pressure where the sensor is (often called absolute or station pressure), not sea-level. For example, the WeatherFlow integration's Air pressure or WeatherFlow Cloud's Pressure station. Without one, online data is used.",
           "temperature_sensors": "Optional. Outdoor temperature sensors, in order of preference.",
           "humidity_sensors": "Optional. Outdoor humidity sensors, in order of preference.",
           "gust_sensors": "Optional. Wind gust sensors (wind speed sensors that report gusts), in order of preference.",
@@ -54,11 +54,22 @@
           "lightning_distance_sensor": "Optional. The distance to the latest strike. Lightning entities are only created for the sensors you pick, and removed if you unpick them.",
           "lightning_count_mode": "Most stations either keep a running total, or show how many strikes happened since the last reading. Leave this on automatic unless the count looks wrong. A count of \"strikes in the last hour\" isn't supported."
         }
+      },
+      "station_pressure": {
+        "title": "Check the pressure sensor",
+        "description": "These were picked as sea-level pressure, but their readings look like station (absolute) pressure: {sensors}.\n\nStation pressure goes in **Surface (station) pressure sensors**. If you know a sensor reports sea-level pressure, keep it.",
+        "menu_options": {
+          "sources": "Change the sensors",
+          "keep_sensors": "Keep them as picked"
+        }
       }
     },
     "error": {
       "invalid_name": "Enter a name with at least one letter or number.",
       "no_source": "Pick at least one sensor or weather entity, or turn on online data."
+    },
+    "create_entry": {
+      "default": "**Reload the page** so the Migraine Barometer cards appear in the card picker. In the phone app, close it fully and reopen it."
     },
     "abort": {
       "already_configured": "This place is already set up.",
@@ -88,8 +99,8 @@
           "lightning_count_mode": "How does this counter count?"
         },
         "data_description": {
-          "pressure_sensors": "Sea-level (relative) pressure, as most weather stations and weather services report it. Drives the pressure change windows. Drag to change the order.",
-          "surface_pressure_sensors": "Optional. The unadjusted pressure where the sensor is (often called absolute or station pressure), not sea-level. Without one, online data is used.",
+          "pressure_sensors": "Sea-level (relative) pressure, as most weather stations and weather services report it. Drives the pressure change windows. Drag to change the order. Station (absolute) pressure goes in the next field instead, such as the WeatherFlow integration's Air pressure or WeatherFlow Cloud's Pressure station.",
+          "surface_pressure_sensors": "Optional. The unadjusted pressure where the sensor is (often called absolute or station pressure), not sea-level. For example, the WeatherFlow integration's Air pressure or WeatherFlow Cloud's Pressure station. Without one, online data is used.",
           "temperature_sensors": "Optional. Outdoor temperature sensors, in order of preference.",
           "humidity_sensors": "Optional. Outdoor humidity sensors, in order of preference.",
           "gust_sensors": "Optional. Wind gust sensors (wind speed sensors that report gusts), in order of preference.",
@@ -103,6 +114,14 @@
           "lightning_distance_sensor": "Optional. The distance to the latest strike. Lightning entities are only created for the sensors you pick, and removed if you unpick them.",
           "lightning_window_hours": "How many hours back the lightning entities count strikes, from 1 to 24. When you add a place, this starts at 3 hours. This is your choice, not a value from a study.",
           "lightning_count_mode": "Most stations either keep a running total, or show how many strikes happened since the last reading. Leave this on automatic unless the count looks wrong. A count of \"strikes in the last hour\" isn't supported."
+        }
+      },
+      "station_pressure": {
+        "title": "Check the pressure sensor",
+        "description": "These were picked as sea-level pressure, but their readings look like station (absolute) pressure: {sensors}.\n\nStation pressure goes in **Surface (station) pressure sensors**. If you know a sensor reports sea-level pressure, keep it.",
+        "menu_options": {
+          "init": "Change the sensors",
+          "keep_sensors": "Keep them as picked"
         }
       }
     },

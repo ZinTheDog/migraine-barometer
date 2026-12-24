@@ -232,8 +232,8 @@ test("stage line, including a stage this card doesn't know yet", () => {
 
 test("groups not compared say why, in words", () => {
   assert.equal(
-    notComparedText([{ group: "air_quality", why: "no_air_quality_data" }, { group: "temperature", why: "away" }]),
-    "Not compared today: air quality (there's no air-quality data for this day); temperature (there's no past weather for travel spots).",
+    notComparedText([{ group: "air_quality", why: "no_air_quality_data" }, { group: "warmth", why: "away" }]),
+    "Not compared today: air quality (there's no air-quality data for this day); warmth (there's no past weather for travel spots).",
   );
   assert.equal(notComparedText([{ group: "humidity", why: "mystery" }]), "", "unknown groups are ignored");
   assert.equal(notComparedText([{ group: "air_quality", why: "mystery" }]), "Not compared today: air quality (it isn't available).");
@@ -461,14 +461,6 @@ test("the editor offers people and places, and saves only what isn't the default
   assert.ok(!("show_header" in sent.at(-1)));
   ed._changed({ show_header: false });
   assert.equal(sent.at(-1).show_header, false);
-  // An older show_name: false becomes show_header: false on any edit.
-  ed._config = { entity: "binary_sensor.alex", show_name: false };
-  ed._changed({ hours: 48 });
-  assert.equal(sent.at(-1).show_header, false);
-  assert.ok(!("show_name" in sent.at(-1)));
-  ed._config = { entity: "binary_sensor.alex", show_name: false };
-  ed._changed({ show_header: true });
-  assert.ok(!("show_header" in sent.at(-1)) && !("show_name" in sent.at(-1)));
 });
 
 test("nothing is stored in the browser, and no outside calls", () => {
@@ -510,8 +502,8 @@ test("'Not enough data to compare' shows as the label, with no frequency and no 
 
 test("several groups not compared are listed in a day row", () => {
   assert.equal(
-    notComparedShort([{ group: "pressure" }, { group: "temperature" }, { group: "air_quality" }]),
-    "Air pressure, temperature and air quality not compared yet",
+    notComparedShort([{ group: "pressure" }, { group: "warmth" }, { group: "air_quality" }]),
+    "Air pressure, warmth and air quality not compared yet",
   );
   assert.equal(notComparedShort([]), "");
 });
@@ -538,7 +530,7 @@ test("stage ready_to_learn is worded explicitly", () => {
 const STAGE = (patch) => ({ stage: "general", attacks: 3, attacks_compared: 3, start_after: 6, target: 24, progress: 0.1, learning_enabled: true, strength: "subtle", ...patch });
 const PATTERNS = [
   { group: "pressure", attacks_with: 2, attacks_compared: 8, usual_share: 0.125, multiplier: 1.2, direction: "more" },
-  { group: "temperature", attacks_with: 0, attacks_compared: 8, usual_share: 0.06, multiplier: 0.9, direction: "less" },
+  { group: "warmth", attacks_with: 0, attacks_compared: 8, usual_share: 0.06, multiplier: 0.9, direction: "less" },
   { group: "air_quality", attacks_with: 1, attacks_compared: 8, usual_share: 0.12, multiplier: 1, direction: "same" },
 ];
 
@@ -555,7 +547,7 @@ test("stage lines with pattern finding", () => {
 
 test("pattern lines: counts, other days and the effect, without multipliers", () => {
   assert.equal(patternText(PATTERNS[0], "subtle"), "Pressure falls: 2 of your 8 attack days, about 1 in 8 of your other days. Counts slightly more.");
-  assert.equal(patternText(PATTERNS[1], "subtle"), "Unusual temperatures for the time of year: 0 of your 8 attack days, about 1 in 17 of your other days. Counts slightly less.");
+  assert.equal(patternText(PATTERNS[1], "subtle"), "Unusually warm days for the time of year: 0 of your 8 attack days, about 1 in 17 of your other days. Counts slightly less.");
   assert.equal(patternText(PATTERNS[2], "subtle"), "Higher ozone or nitrogen dioxide: 1 of your 8 attack days, about 1 in 8 of your other days. No change.");
   assert.equal(patternText(PATTERNS[0], "moderate"), "Pressure falls: 2 of your 8 attack days, about 1 in 8 of your other days. Counts more.");
   assert.equal(patternText({ group: "humidity", attacks_with: 1, attacks_compared: 8, usual_share: 0, direction: "odd" }), "", "unknown groups are ignored");
@@ -679,10 +671,10 @@ test("pressure tile: rising, steady, inHg decimals, not compared", () => {
 test("temperature and air-quality tiles say unusual or high only when they scored", () => {
   const data = reply();
   data.days[0].score.reasons = [
-    { group: "temperature", kind: "unusually_cold_winter", value: -9, unit: "°C", day: "2026-03-01" },
+    { group: "winter_cold", kind: "unusually_cold_winter", value: -9, unit: "°C", day: "2026-03-01" },
     { group: "air_quality", kind: "nitrogen_dioxide_high", day: "2026-03-01" },
   ];
-  data.days[0].score.groups = [{ group: "temperature", points: 1 }, { group: "air_quality", points: 1 }];
+  data.days[0].score.groups = [{ group: "winter_cold", points: 1 }, { group: "air_quality", points: 1 }];
   const t = qtext(quick(data));
   assert.match(t, /Temperature 11°C \/ 4°C unusually cold/);
   assert.match(t, /Air quality NO₂ high yesterday/);
@@ -874,10 +866,8 @@ test("temperature tile: outline, dot and 'unusually …' only with points above 
   const cold1 = quick(tempDay([{ group: "winter_cold", points: 0.5 }], []));
   assert.match(qtext(cold1), /Temperature 11°C \/ 4°C unusually cold/);
   // Spring or autumn: neither group, just high / low, never "Not compared".
-  const spring = quick(tempDay([{ group: "pressure", points: 1 }], [], [{ group: "temperature", why: "no_history" }]));
+  const spring = quick(tempDay([{ group: "pressure", points: 1 }], [], [{ group: "warmth", why: "no_history" }]));
   assert.match(qtext(spring), /Temperature 11°C \/ 4°C high \/ low/);
-  // The old single "temperature" group still works.
-  assert.match(qtext(quick(tempDay([{ group: "temperature", points: 1 }], [{ group: "temperature", kind: "unusually_cold_winter", value: -9, unit: "°C", day: "2026-03-01" }]))), /unusually cold/);
 });
 
 test("seasonal pattern lines: summer warmth, and winter cold counted or not", () => {
@@ -1180,7 +1170,7 @@ test("the quick view has a compact chart under the tiles", () => {
   assert.ok(!BANNED.test(t));
 });
 
-/* --- show_header (and the older show_name) ---------- */
+/* --- show_header ------------------------------------- */
 
 test("the header row: Migraine Barometer by default, then the person and where", () => {
   const data = reply();
@@ -1191,6 +1181,8 @@ test("the header row: Migraine Barometer by default, then the person and where",
 });
 
 test("show_header: false hides the whole row; screen readers still hear it all", () => {
+  assert.equal(card.showHeader({}), true);
+  assert.equal(card.showHeader({ show_header: false }), false);
   const data = reply();
   for (const html of [quick(data, { show_header: false }), render(data, { show_header: false })]) {
     assert.ok(!html.includes('class="q-head"'));
@@ -1200,14 +1192,6 @@ test("show_header: false hides the whole row; screen readers still hear it all",
   }
   // A title is spoken too.
   assert.match(quick(data, { show_header: false, title: "Mine" }), /<h2 class="visually-hidden">Mine: Alex · At home<\/h2>/);
-});
-
-test("an older card's show_name: false hides the row too, until show_header says otherwise", () => {
-  assert.equal(card.showHeader({}), true);
-  assert.equal(card.showHeader({ show_name: false }), false);
-  assert.equal(card.showHeader({ show_header: false }), false);
-  assert.equal(card.showHeader({ show_name: false, show_header: true }), true);
-  assert.ok(!quick(reply(), { show_name: false }).includes('class="q-head"'));
 });
 
 test("with the row hidden, Away · showing home weather still shows", () => {
@@ -1822,4 +1806,162 @@ test("the full view keeps to a small scale of text sizes", () => {
     const css = source.split("const FORECAST_STYLES")[1].split("\n").find((l) => l.startsWith(`${rule} {`));
     assert.match(css || "", new RegExp(`font-size: ${size}px`), rule);
   }
+});
+
+/* --- set hass builds the page only when something it shows changed --- */
+
+const WATCHED = ["locale.language", "locale.time_zone", "locale.time_format", "config.time_zone"];
+const ALEX = "binary_sensor.alex";
+
+function liveHass(patch = {}) {
+  return {
+    locale: { ...HASS.locale },
+    config: { time_zone: "UTC", state: "RUNNING" },
+    themes: { darkMode: true },
+    entities: { [ALEX]: {} },
+    states: {},
+    connection: {
+      listeners: [],
+      addEventListener(name, fn) {
+        this.listeners.push(fn);
+      },
+      removeEventListener() {},
+      subscribeMessage: async () => () => {},
+    },
+    calls: 0,
+    async callWS() {
+      this.calls += 1;
+      return reply();
+    },
+    ...patch,
+  };
+}
+
+/** A connected card with a stand-in for the DOM, counting page builds. */
+async function liveCard(t, hass = liveHass()) {
+  let now = NOW.getTime();
+  t.mock.method(Date, "now", () => now);
+  const c = new MigraineBarometerForecastCard();
+  c.isConnected = true;
+  c.builds = [];
+  c._body = () => {
+    c.builds.push(c._status);
+    return c._html; // unchanged, so the DOM is never touched
+  };
+  c.setConfig({ entity: ALEX });
+  c.hass = hass;
+  await new Promise((done) => setImmediate(done));
+  c.builds.length = 0;
+  c.later = (ms) => {
+    now += ms;
+  };
+  return c;
+}
+
+const settle = () => new Promise((done) => setImmediate(done));
+
+test("another entity changing doesn't rebuild the page", async (t) => {
+  const c = await liveCard(t);
+  const hass = c._hass;
+  c.hass = { ...hass, states: { "light.kitchen": { state: "on" } } };
+  c.hass = { ...hass, locale: { ...hass.locale }, config: { ...hass.config }, entities: { ...hass.entities, "light.kitchen": {} } };
+  c.later(1000);
+  c.hass = { ...hass };
+  assert.deepEqual(c.builds, []);
+});
+
+test("each thing the page shows from hass rebuilds it, once", async (t) => {
+  const c = await liveCard(t);
+  let hass = c._hass;
+  const values = { "locale.language": "de", "locale.time_zone": "local", "locale.time_format": "12", "config.time_zone": "Europe/Paris" };
+  for (const path of WATCHED) {
+    const [part, key] = path.split(".");
+    hass = { ...hass, [part]: { ...hass[part], [key]: values[path] } };
+    c.builds.length = 0;
+    c.hass = hass;
+    c.hass = { ...hass };
+    assert.equal(c.builds.length, 1, path);
+  }
+});
+
+test("a new minute rebuilds the page", async (t) => {
+  const c = await liveCard(t);
+  c.later(60000);
+  c.hass = { ...c._hass };
+  c.hass = { ...c._hass };
+  assert.equal(c.builds.length, 1);
+});
+
+test("a theme change is still followed without a rebuild", async (t) => {
+  const c = await liveCard(t);
+  const set = [];
+  c.setAttribute = (name) => set.push(name);
+  c.hass = { ...c._hass, themes: { darkMode: false } };
+  assert.deepEqual(set, ["light"]);
+  assert.deepEqual(c.builds, []);
+});
+
+test("the person's entity going and coming back is noticed", async (t) => {
+  const c = await liveCard(t);
+  const hass = c._hass;
+  c.hass = { ...hass, entities: {} };
+  assert.equal(c.builds.length, 1);
+  await c._reload(true); // the timer or the subscription
+  assert.equal(c.builds.at(-1), "missing");
+  c.builds.length = 0;
+  c.hass = { ...hass, entities: { [ALEX]: {} } };
+  assert.equal(c.builds.length, 1);
+  await c._reload(true);
+  assert.equal(c.builds.at(-1), "ready");
+});
+
+test("first load shows loading then the forecast; a reconnect fetches again", async (t) => {
+  const hass = liveHass();
+  const c = new MigraineBarometerForecastCard();
+  c.isConnected = true;
+  const builds = [];
+  c._body = () => {
+    builds.push(c._status);
+    return c._html;
+  };
+  c.setConfig({ entity: ALEX });
+  c.hass = hass;
+  await settle();
+  assert.ok(builds.includes("loading"));
+  assert.equal(builds.at(-1), "ready");
+  assert.equal(hass.calls, 1);
+  // Home Assistant restarts: the connection says it's ready again.
+  builds.length = 0;
+  hass.connection.listeners[0]();
+  await settle();
+  assert.equal(hass.calls, 2);
+  assert.deepEqual(builds, ["ready"]);
+  // And a new connection object gets the same listener.
+  const next = liveHass();
+  c.hass = next;
+  assert.equal(next.connection.listeners.length, 1);
+});
+
+test("the page reads nothing from hass that set hass doesn't watch", () => {
+  const read = new Set();
+  const spy = (value, path) =>
+    value && typeof value === "object"
+      ? new Proxy(value, {
+          get(target, key) {
+            const name = path ? `${path}.${String(key)}` : String(key);
+            const inner = target[key];
+            if (!inner || typeof inner !== "object") read.add(name);
+            return spy(inner, name);
+          },
+        })
+      : value;
+  const hass = () => spy(liveHass({ locale: { language: "en", time_format: "system", time_zone: "server" } }), "");
+  const config = { entity: ALEX };
+  const data = [reply(), reply({ stale: true, days: [], unavailable_reason: { since: "2026-02-20T01:00:00+00:00" } })];
+  for (const item of data) {
+    renderForecast(hass(), config, item, NOW, { patternsOpen: true });
+    renderQuick(hass(), config, item, NOW);
+  }
+  assert.ok(read.size, "the spy saw something");
+  assert.deepEqual([...read].filter((name) => !WATCHED.includes(name)), []);
 });

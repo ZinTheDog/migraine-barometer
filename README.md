@@ -1,7 +1,9 @@
 <div align="center">
+<center>
 
 ![Migraine Barometer logo](custom_components/migraine_barometer/brand/icon.png)
 
+</center>
 </div>
 
 # Migraine Barometer
@@ -119,7 +121,7 @@ This uses the Marketplace (HACS, built into Home Assistant). The first time,
 it asks you to connect a GitHub account. To copy the files yourself, see
 [docs/install.md](docs/install.md).
 
-[![Open this repository in the Marketplace (HACS) on your Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ZinTheDog&repository=migraine-barometer&category=integration)
+[![Open this repository in the Marketplace (HACS) on your Home Assistant](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=ZinTheDog&repository=migraine-barometer&category=integration)
 
 Or do it by hand: go to **Settings > Marketplace > Add from link**, paste
 `https://github.com/ZinTheDog/migraine-barometer` and select **Add** (type
@@ -130,7 +132,11 @@ Or do it by hand: go to **Settings > Marketplace > Add from link**, paste
 
 1. If Home Assistant asks you to restart after installing, do that first.
 2. Go to **Settings > Devices & services > Add integration** and choose
-   **Migraine Barometer**. It uses your home location.
+   **Migraine Barometer**. It uses your home location. This button starts the
+   same setup:
+
+   [![Add Migraine Barometer to your Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=migraine_barometer)
+
 3. Choose **Add person** for each person who'll log attacks.
 4. **Reload the page.** On a phone, fully close the Home Assistant app and
    reopen it. This loads the cards.
@@ -144,6 +150,28 @@ pressure and says so.
 
 [docs/setup.md](docs/setup.md) goes through setup in more detail, with every
 card option and a ready-made logging dashboard for several people.
+
+## Tips
+
+### Show each person their own cards
+
+If several people log attacks, you can put everyone's cards on one dashboard
+and have each person see only their own. Everyone needs their own Home
+Assistant sign-in for this.
+
+1. Add a **Migraine Barometer Log** card and a **Migraine Barometer Forecast**
+   card for each person.
+2. Edit a card and open its **Visibility** tab.
+3. Choose **Add condition**, then **User**, and select that person's account.
+4. Save, and do the same for the other cards.
+
+Then sign in as each person to check. While you're editing the dashboard, you
+see every card. A shared account, such as one on a wall tablet, sees a card
+only if you select that account too.
+
+**This tidies the dashboard. It doesn't make a log private.** Anyone who can
+sign in can still reach every person's log in other ways. See
+[Privacy](#privacy).
 
 ## Update
 

@@ -16,9 +16,6 @@ SUBENTRY_TYPE_PERSON: Final = "person"
 CONF_PERSON_ENTITY: Final = "person_entity"
 CONF_DEVICE_TRACKER: Final = "device_tracker"
 
-# Version 1 entries were one entry per person with this key.
-LEGACY_CONF_TRACKED_ENTITY: Final = "tracked_entity"
-
 # Location sensor value when a tracker says "not_home" (in no zone).
 LOCATION_AWAY: Final = "Away"
 

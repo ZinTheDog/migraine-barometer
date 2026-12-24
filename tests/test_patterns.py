@@ -473,7 +473,7 @@ async def test_evening_attacks_land_on_their_local_day(
 async def test_old_gmt_history_is_downloaded_again_once(
     hass: HomeAssistant, frozen, fake_history, hass_storage
 ) -> None:
-    from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: F401
+    from pytest_homeassistant.common import MockConfigEntry  # noqa: F401
 
     entry = await place(hass)
     await hass.async_block_till_done(wait_background_tasks=True)

@@ -12,8 +12,9 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.migraine_barometer.const import (
     CONF_DEVICE_TRACKER,
@@ -125,6 +126,14 @@ async def test_creates_place_with_own_sources(
         CONF_WEATHER_ENTITY: "weather.fake",
         CONF_USE_ONLINE: False,
     }
+
+
+async def test_last_setup_screen_says_to_reload(hass: HomeAssistant) -> None:
+    """The cards only show in the picker after the page is reloaded."""
+    translations = await async_get_translations(hass, "en", "config", {DOMAIN})
+
+    message = translations[f"component.{DOMAIN}.config.create_entry.default"]
+    assert "Reload the page" in message
 
 
 async def test_place_needs_at_least_one_source(hass: HomeAssistant) -> None:
@@ -392,101 +401,6 @@ async def test_setup_and_unload(hass: HomeAssistant, freezer, mock_open_meteo) -
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.NOT_LOADED
-
-
-# --- Migration from version 1 (one entry per person) ------------------------
-
-
-def _v1_entry(title: str, **data) -> MockConfigEntry:
-    return MockConfigEntry(
-        domain=DOMAIN,
-        title=title,
-        unique_id=title.lower().replace(" ", "_"),
-        version=1,
-        data={CONF_NAME: title, **data},
-        options={CONF_PRESSURE_SENSORS: ["sensor.fake_a"], CONF_USE_ONLINE: True},
-    )
-
-
-async def test_migrates_v1_entry_to_place_with_person(
-    hass: HomeAssistant, entity_registry: er.EntityRegistry, mock_open_meteo
-) -> None:
-    await set_fake_home(hass)
-    entry = _v1_entry("Alex tracker", tracked_entity="person.alex")
-    entry.add_to_hass(hass)
-    old = entity_registry.async_get_or_create(
-        "sensor",
-        DOMAIN,
-        f"{entry.entry_id}_pressure",
-        config_entry=entry,
-        suggested_object_id="alex_tracker_pressure",
-    )
-    assert old.entity_id == "sensor.alex_tracker_pressure"
-
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
-    assert entry.state is ConfigEntryState.LOADED
-    assert entry.version == 2
-    assert entry.title == "Home"
-    assert dict(entry.data) == {CONF_NAME: "Home", "zone": "zone.home"}
-    assert entry.options[CONF_PRESSURE_SENSORS] == ["sensor.fake_a"]
-    (subentry,) = entry.subentries.values()
-    assert subentry.title == "Alex tracker"
-    assert dict(subentry.data) == {
-        CONF_NAME: "Alex tracker",
-        CONF_PERSON_ENTITY: "person.alex",
-    }
-    # Same entity (same history), now with the place's entity ID.
-    assert entity_registry.async_get(old.entity_id) is None
-    assert entity_registry.async_get("sensor.home_pressure").id == old.id
-
-
-async def test_migrates_v1_device_tracker(hass: HomeAssistant, mock_open_meteo) -> None:
-    await set_fake_home(hass)
-    entry = _v1_entry("Alex", tracked_entity="device_tracker.alex_phone")
-    entry.add_to_hass(hass)
-
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    (subentry,) = entry.subentries.values()
-    assert dict(subentry.data) == {
-        CONF_NAME: "Alex",
-        CONF_DEVICE_TRACKER: "device_tracker.alex_phone",
-    }
-
-
-async def test_second_v1_entry_is_not_migrated(
-    hass: HomeAssistant, mock_open_meteo
-) -> None:
-    """Only one place is supported, so a leftover old entry needs deleting."""
-    await setup_place(hass)
-    leftover = _v1_entry("Jordan")
-    leftover.add_to_hass(hass)
-
-    await hass.config_entries.async_setup(leftover.entry_id)
-
-    assert leftover.state is ConfigEntryState.MIGRATION_ERROR
-    assert leftover.version == 1
-
-
-async def test_migration_logs_no_names(hass: HomeAssistant, mock_open_meteo) -> None:
-    """Entry titles are people's names, so they never go in the log."""
-    from unittest.mock import patch
-
-    await set_fake_home(hass)
-    entry = _v1_entry("Alex tracker", tracked_entity="person.alex")
-    entry.add_to_hass(hass)
-    leftover = _v1_entry("Jordan")
-    leftover.add_to_hass(hass)
-    with patch("custom_components.migraine_barometer._LOGGER") as logger:
-        assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-
-    # Setting up the integration tried both entries; the second can't migrate.
-    assert leftover.state is ConfigEntryState.MIGRATION_ERROR
-    assert logger.info.called and logger.warning.called
-    logged = repr(logger.mock_calls)
-    assert "Alex" not in logged and "Jordan" not in logged
 
 
 # --- Pickers ---------------------------------------------------------------

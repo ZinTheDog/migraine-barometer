@@ -353,7 +353,7 @@ async def test_storage_survives_a_restart(
 async def test_older_storage_goes_through_the_migration_hook(
     hass: HomeAssistant, frozen, mock_open_meteo, hass_storage
 ) -> None:
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.migraine_barometer.log import _LogStore
 
@@ -411,7 +411,7 @@ async def test_counters_come_from_saved_entries(
 
     # Days move on by themselves.
     frozen.tick(timedelta(days=1))
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from pytest_homeassistant.common import async_fire_time_changed
 
     async_fire_time_changed(hass, NOW + timedelta(days=1))
     await hass.async_block_till_done()

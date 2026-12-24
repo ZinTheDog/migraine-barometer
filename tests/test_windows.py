@@ -1,5 +1,8 @@
 """Tests for the rolling-window maths (no Home Assistant needed)."""
 
+from bisect import bisect_right
+import random
+
 import pytest
 
 from custom_components.migraine_barometer.windows import (
@@ -113,3 +116,42 @@ def test_mean_of_sampled_series_and_coverage() -> None:
     # A gap of 12 h (half the day) is too much.
     gappy = step((start, 5.0), (start + 6 * HOUR, None), (start + 18 * HOUR, 7.0))
     assert time_weighted_mean(gappy, start, end) is None
+
+
+def _value_at_the_long_way(series: Series, when: float) -> float | None:
+    """Series.value_at as it was in 0.2.0, building a list of times."""
+    points = series.points
+    if not points or when < points[0][0]:
+        return None
+    index = bisect_right([p[0] for p in points], when) - 1
+    time_a, value_a = points[index]
+    if not series.interpolate or time_a == when:
+        return value_a
+    if index + 1 >= len(points):
+        return None
+    time_b, value_b = points[index + 1]
+    if value_a is None or value_b is None:
+        return None
+    return value_a + (value_b - value_a) * (when - time_a) / (time_b - time_a)
+
+
+@pytest.mark.parametrize("interpolate", [False, True])
+def test_value_at_matches_the_long_way(interpolate: bool) -> None:
+    """On random series with gaps, at, between and outside the samples."""
+    rng = random.Random(20261224)
+    for size in [0, 1, 2, 3, *(rng.randint(4, 60) for _ in range(200))]:
+        times = sorted(rng.sample(range(1000, 5000), size))
+        points = [
+            (float(t), None if rng.random() < 0.2 else rng.uniform(950, 1050))
+            for t in times
+        ]
+        if points and rng.random() < 0.3:
+            # Two samples at one moment: the later one counts.
+            points.insert(rng.randrange(size), points[rng.randrange(size)])
+            points.sort(key=lambda p: p[0])
+        series = Series(points=points, interpolate=interpolate)
+        asked = [0.0, 999.5, 6000.0, *(rng.uniform(900, 5100) for _ in range(40))]
+        for time, _ in points:
+            asked += [time - 0.5, time, time + 0.5]
+        for when in asked:
+            assert series.value_at(when) == _value_at_the_long_way(series, when)

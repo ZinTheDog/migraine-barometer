@@ -38,7 +38,8 @@ class Series:
         points = self.points
         if not points or when < points[0][0]:
             return None
-        index = bisect_right([p[0] for p in points], when) - 1
+        # A key, not a list of times: that list was rebuilt on every call.
+        index = bisect_right(points, when, key=lambda p: p[0]) - 1
         time_a, value_a = points[index]
         if not self.interpolate or time_a == when:
             return value_a
