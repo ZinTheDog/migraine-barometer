@@ -53,6 +53,7 @@ from .checkins import (
     PAIN,
     quiet_hours,
 )
+from .city import CITY_KEYS
 from .const import DOMAIN
 from .log import (
     REQUEST_KEEP,
@@ -83,6 +84,7 @@ SERVICE_EXPORT_CSV: Final = "export_csv"
 SERVICE_GET_DASHBOARD: Final = "get_dashboard"
 SERVICE_ADD_MEDICATION: Final = "add_medication"
 SERVICE_CONCLUDE: Final = "conclude"
+SERVICE_REOPEN: Final = "reopen"
 SERVICE_CHECK_IN: Final = "check_in"
 SERVICE_ADD_DOSE: Final = "add_dose"
 ATTR_CALM_THEME: Final = "calm_theme"
@@ -158,7 +160,8 @@ _REQUEST: Final = {
     ),
     # The entry the person was looking at. If the action would now change
     # another one (that log was closed or deleted since), it's refused. For
-    # start: the one that was in progress, which it concludes ("": none).
+    # start: the one that was in progress, which it concludes, also if it's
+    # open ("": none).
     vol.Optional(ATTR_REQUEST_ENTRY): cv.string,
 }
 # Actions that go to the open entry, and to the newest that isn't concluded.
@@ -221,6 +224,7 @@ SCHEMAS: Final = {
         }
     ),
     SERVICE_CONCLUDE: _log_schema({}),
+    SERVICE_REOPEN: _log_schema({vol.Optional(ATTR_ENTRY_ID): cv.string}),
     SERVICE_CHECK_IN: _log_schema(
         {
             vol.Required(ATTR_PAIN): vol.In(PAIN),
@@ -388,7 +392,11 @@ async def _async_start(call: ServiceCall) -> ServiceResponse:
     snapshot = build_snapshot(
         data.weather.data, dict(entry.options), data.people[person], onset
     )
-    return _response(await data.log.async_start(person, onset, snapshot))
+    return _response(
+        await data.log.async_start(
+            person, onset, snapshot, call.data.get(ATTR_REQUEST_ENTRY)
+        )
+    )
 
 
 async def _async_medication(call: ServiceCall) -> ServiceResponse:
@@ -418,6 +426,7 @@ async def _async_update(call: ServiceCall) -> ServiceResponse:
             values,
             call.data.get(ATTR_END_TIME_SOURCE),
             quiet_hours(settings),
+            _now(call),
         )
     )
 
@@ -431,6 +440,16 @@ async def _async_conclude(call: ServiceCall) -> ServiceResponse:
     entry, person = _person(call.hass, call)
     concluded = await entry.runtime_data.log.async_conclude(person)
     return {**_response(concluded), "concluded_at": local_iso(concluded["concluded_at"])}
+
+
+async def _async_reopen(call: ServiceCall) -> ServiceResponse:
+    entry, person = _person(call.hass, call)
+    quiet = quiet_hours(dict(entry.subentries[person].data))
+    return _response(
+        await entry.runtime_data.log.async_reopen(
+            person, quiet, call.data.get(ATTR_ENTRY_ID)
+        )
+    )
 
 
 async def _async_check_in(call: ServiceCall) -> ServiceResponse:
@@ -477,6 +496,7 @@ async def _async_edit_entry(call: ServiceCall) -> ServiceResponse:
         call.data[ATTR_ENTRY_ID],
         settings,
         quiet=quiet_hours(settings),
+        now=_now(call),
         **_changes(call),
     )
     return _response(edited)
@@ -573,6 +593,8 @@ async def async_export(
         f"Saved {len(entries)} entries to `{relative}` in Home Assistant's "
         "media folder."
     )
+    if any((item.get("snapshot") or {}).get(key) for item in entries for key in CITY_KEYS):
+        where += " It names the city, state or country of some attacks."
     if user_id is None:
         message = (
             f"{where} No download link was made because no signed-in user "
@@ -732,6 +754,7 @@ HANDLERS: Final = {
     SERVICE_GET_DASHBOARD: _async_get_dashboard,
     SERVICE_ADD_MEDICATION: _async_add_medication,
     SERVICE_CONCLUDE: _async_conclude,
+    SERVICE_REOPEN: _async_reopen,
     SERVICE_CHECK_IN: _async_check_in,
     SERVICE_ADD_DOSE: _async_add_dose,
 }

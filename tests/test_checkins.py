@@ -77,7 +77,7 @@ def iso(value: datetime) -> str:
     return value.isoformat()
 
 
-# --- Done for now versus Conclude -------------------------------------------------
+# --- Save versus Conclude -------------------------------------------------
 
 
 async def test_save_doesnt_conclude_and_conclude_does(
@@ -446,6 +446,109 @@ async def test_headache_eased_from_check_ins_and_a_recurrence(
     assert only(entry)["fields"]["end_time"] == iso(NOW + timedelta(hours=8))
 
 
+async def check(hass: HomeAssistant, frozen, hours: float, pain: str) -> None:
+    await at(hass, frozen, NOW + timedelta(hours=hours))
+    await act(hass, "check_in", pain=pain, function="slowed")
+
+
+async def test_no_headache_yet_isnt_eased(hass: HomeAssistant, frozen, mock_open_meteo) -> None:
+    """Aura first: there's no pain yet, so there's nothing that eased."""
+    entry = await place(hass)
+    await act(hass, "start")
+    await check(hass, frozen, 0.5, "none")
+    await check(hass, frozen, 1, "mild")
+    assert "end_time" not in only(entry)["fields"]
+    # The headache comes. The pain-free check-ins before it stay what they were.
+    await at(hass, frozen, NOW + timedelta(hours=2))
+    await act(hass, "update", headache_severity=7)
+    await act(hass, "update", headache_severity=8)
+    await act(hass, "update", notes="made up")
+    assert "end_time" not in only(entry)["fields"]
+    assert only(entry)["end_time_source"] is None
+    await check(hass, frozen, 5, "mild")
+    assert only(entry)["fields"]["end_time"] == iso(NOW + timedelta(hours=5))
+
+
+async def test_severity_a_dose_and_a_check_in_of_none(
+    hass: HomeAssistant, frozen, mock_open_meteo
+) -> None:
+    entry = await place(hass)
+    await act(hass, "start")
+    await act(hass, "update", headache_severity=6)
+    await act(hass, "medication", name="Fakeprofen")
+    await check(hass, frozen, 2, "none")
+    assert only(entry)["fields"]["end_time"] == iso(NOW + timedelta(hours=2))
+    assert only(entry)["end_time_source"] == "checkin"
+
+
+async def test_a_severity_of_0_isnt_a_headache(
+    hass: HomeAssistant, frozen, mock_open_meteo
+) -> None:
+    entry = await place(hass)
+    await act(hass, "start")
+    await act(hass, "update", headache_severity=0)
+    await check(hass, frozen, 2, "none")
+    assert "end_time" not in only(entry)["fields"]
+
+
+async def test_not_eased_while_the_aura_was_still_going(
+    hass: HomeAssistant, frozen, mock_open_meteo
+) -> None:
+    entry = await place(hass)
+    await act(hass, "start")
+    await act(hass, "update", headache_severity=2)
+    await check(hass, frozen, 1, "none")
+    assert only(entry)["fields"]["end_time"] == iso(NOW + timedelta(hours=1))
+    await at(hass, frozen, NOW + timedelta(hours=2))
+    await act(hass, "aura_ended")  # so it was still going at that check-in
+    assert "end_time" not in only(entry)["fields"]
+    assert only(entry)["end_time_source"] is None
+    await check(hass, frozen, 3, "none")
+    assert only(entry)["fields"]["end_time"] == iso(NOW + timedelta(hours=3))
+
+
+async def test_the_aura_never_changes_a_users_time(
+    hass: HomeAssistant, frozen, mock_open_meteo
+) -> None:
+    entry = await place(hass)
+    await act(hass, "start")
+    await at(hass, frozen, NOW + timedelta(hours=2))
+    await act(hass, "update", end_time=iso(NOW + timedelta(hours=1)))
+    await act(hass, "aura_ended")
+    assert only(entry)["fields"]["end_time"] == iso(NOW + timedelta(hours=1))
+    assert only(entry)["end_time_source"] == "user"
+
+
+async def test_a_time_stored_by_an_older_version_stays(
+    hass: HomeAssistant, frozen, mock_open_meteo
+) -> None:
+    """0.2 also counted a check-in before the headache. Other changes to
+    such an entry leave that time alone; pain after it still clears it."""
+    entry = await place(hass)
+    await act(hass, "start")
+    await check(hass, frozen, 1, "none")
+    eased = iso(NOW + timedelta(hours=1))
+    logged = only(entry)
+    logged["fields"]["end_time"] = eased
+    logged["end_time_source"] = "checkin"
+    await act(hass, "edit_entry", entry_id=logged["id"], notes="made up")
+    await act(hass, "update", headache_severity=5)
+    assert only(entry)["fields"]["end_time"] == eased
+    await check(hass, frozen, 2, "severe")
+    assert "end_time" not in only(entry)["fields"]
+
+
+async def test_severity_sent_again_counts_from_the_tap(
+    hass: HomeAssistant, frozen, mock_open_meteo
+) -> None:
+    """Tapped before the check-in, but it only got through after it."""
+    entry = await place(hass)
+    await act(hass, "start")
+    await at(hass, frozen, NOW + timedelta(hours=1))
+    await act(hass, "update", headache_severity=5, request_id="made-up-request-0001", request_age=1800)
+    assert only(entry)["severity_noted_at"] == iso(NOW + timedelta(minutes=30))
+
+
 async def test_a_user_time_isnt_overwritten_by_check_ins(
     hass: HomeAssistant, frozen, mock_open_meteo
 ) -> None:
@@ -502,6 +605,7 @@ async def test_add_dose_on_a_saved_entry_until_concluded(
 async def test_csv_check_in_columns(hass: HomeAssistant, frozen, mock_open_meteo) -> None:
     entry = await place(hass)
     await act(hass, "start")
+    await act(hass, "update", headache_severity=6)
     await at(hass, frozen, NOW + timedelta(hours=2))
     await act(hass, "check_in", pain="mild", function="slowed")
     await act(hass, "check_in", pain="none", function="normal", kind="after_dose")

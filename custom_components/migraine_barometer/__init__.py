@@ -25,6 +25,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .card import add_card, async_setup_card, remove_card
 from .checkins import CheckInScheduler, Quiet, quiet_hours
+from .city import async_note_start
 from .climate_history import ClimateHistory
 from .patterns import PatternTracker
 from .const import (
@@ -101,6 +102,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_services(hass)
     async_setup_download(hass)
     async_setup_websocket(hass)
+    async_note_start(hass)
     return True
 
 

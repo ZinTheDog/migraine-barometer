@@ -6,8 +6,8 @@ never show a real person, a map or a location.
 
 The order is always dark, Calm, light: inside an image and in the README.
 
-- `log-card-dark.png`: the start button, a log in progress, and a check-in,
-  in a dark theme.
+- `log-card-dark.png`: the start button, a migraine in progress, and a
+  check-in that's due, in a dark theme.
 - `log-card-calm-history.png`: the start button, a log in progress, and
   History, all in Calm colors.
 - `log-card.png`: the same screens as `log-card-dark.png`, in a light theme.

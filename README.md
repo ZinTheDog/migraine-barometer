@@ -25,7 +25,7 @@ create, and your log stays on your own Home Assistant.
 > patterns in your own log. Those patterns can be chance, especially with only
 > a few attacks.
 
-![The Log card in a dark theme: the big "I'm having a migraine" button, the next steps while a log is open, and a check-in that offers to conclude the log](docs/images/log-card-dark.png)
+![The Log card in a dark theme: the big "I'm having a migraine" button, a migraine in progress with its medication, and a 2-hour check-in that offers to send and conclude](docs/images/log-card-dark.png)
 
 ## What it does
 
@@ -35,7 +35,11 @@ looking back at past ones, and the **Forecast card**, for the days ahead.
 **Logging**
 - **Starts a log with one tap.** Press **I'm having a migraine** and add
   the rest when you feel able to: medication, severity, when the aura
-  ended, symptoms, possible triggers and notes.
+  ended, symptoms, possible triggers and notes. Everything saves as you go,
+  so you can close it any time and come back.
+- **Lets you fix mistakes.** Change the start time, delete a log you didn't
+  mean to start, or reopen your newest log if you concluded it too early
+  (within 72 hours of its start).
 - **Records the conditions for you.** Each log keeps the air pressure and
   how it changed over the past 3 to 48 hours, plus temperature, humidity,
   wind gusts, sunlight, elevation and air quality (PM2.5, nitrogen dioxide
@@ -45,15 +49,22 @@ looking back at past ones, and the **Forecast card**, for the days ahead.
   until your quiet hours are over.
 - **Easy on the eyes.** The cards follow your theme, or can use dim navy and
   amber **Calm colors** for when bright screens hurt.
+- **Can save where each attack started.** Turn on **Save the city with each
+  attack** for a person to keep the city, state and country from their
+  phone. It's off unless you turn it on.
+  [How it works](docs/setup.md#the-city-of-each-attack)
 - **Keeps the history yours.** Edit, add or delete past attacks, see them on
-  a calendar, and export everything to CSV.
+  a calendar, and export everything to CSV. An administrator can bring that
+  file back in, for example after a reinstall: select the gear next to the
+  person (**Reconfigure**) > **Import attacks**. **Undo last import** takes
+  it back. [How importing works](docs/setup.md#importing-an-export)
 - **Works with automations.** Everything you can log is also a Home
   Assistant action, so you can use a phone notification, a button or a voice
   assistant.
 
 In Calm colors, with History on the right:
 
-![The Log card in its dim navy and amber Calm colors: the start button, a log in progress, and the History screen for editing a past attack](docs/images/log-card-calm-history.png)
+![The Log card in its dim navy and amber Calm colors: the start button, a migraine in progress with its medication, and the History screen for editing a past attack](docs/images/log-card-calm-history.png)
 
 And in a light theme:
 
@@ -197,7 +208,8 @@ change it before you update. [CHANGELOG.md](CHANGELOG.md) lists them all.
   forecast uses simple fixed steps for pressure and leaves out warmth and air
   quality.
 - **It supports one home** for now, with as many people as you like.
-- **It doesn't import** a log from another app.
+- **It doesn't import** a log from another app, only
+  [its own CSV exports](docs/setup.md#importing-an-export).
 - **It's in English only** for now.
 
 ## Privacy
@@ -206,7 +218,7 @@ change it before you update. [CHANGELOG.md](CHANGELOG.md) lists them all.
 - Only requests to Open-Meteo: a location rounded to two decimal places
   (about 1 km), the list of readings wanted and, for past weather, the dates.
   The location is your home's or, while someone you've added is outside the
-  home area, theirs. No name, account or log data is sent. Like any website,
+  home area, theirs. No name, city, account or log data is sent. Like any website,
   Open-Meteo sees your public IP address.
 - You can turn online data off and use only your own sensors. There's no
   forecast then.
@@ -217,15 +229,25 @@ change it before you update. [CHANGELOG.md](CHANGELOG.md) lists them all.
 - The log is in Home Assistant's own storage folder, so it's in your Home
   Assistant backups too.
 - If an attack started outside the home area, its log keeps that rounded
-  location. It's never shown on the dashboard, in the calendar or in
-  exports.
+  location (the coordinates). They're never shown on the dashboard, in the
+  calendar or in exports.
+- **The city, state and country are saved only if you turn that on** for a
+  person (**Save the city with each attack**, off by default). They come from
+  the Home Assistant app on that person's phone, and are kept in the log and
+  written to CSV exports. They're never shown on the dashboard or in the
+  calendar, and Migraine Barometer doesn't send them anywhere. The street,
+  postal code and full address are never saved.
 - Adjusting the score to your log happens on your Home Assistant.
 - While a log is open, a short summary (such as severity and medication)
   can appear in Home Assistant's history, which is normally cleared after
   10 days. If you also send your history to another database, such as
   InfluxDB, it stays there until you delete it.
 - Exports go to the private media folder. Their download links work for
-  5 minutes.
+  5 minutes. An export holds everything logged, including whether you were at
+  home, in one of your zones (by name) or away, how far from home you were
+  and, if you turned it on, the city.
+- A file you import is read on your Home Assistant, and the uploaded copy is
+  deleted straight after.
 - Diagnostics files leave out names, places and everything you've logged.
 
 **Who can see it**
@@ -234,6 +256,7 @@ change it before you update. [CHANGELOG.md](CHANGELOG.md) lists them all.
 - **Every normal account can also change, delete and export every person's
   log**, not only admins. A read-only account can't change or delete
   anything, but it can list and export the logs.
+- **Only administrators can import a file** or undo an import.
 - Keep that in mind if you share your Home Assistant with others.
 
 Removing the integration doesn't delete your log.

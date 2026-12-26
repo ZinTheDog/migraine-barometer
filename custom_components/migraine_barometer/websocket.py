@@ -14,8 +14,8 @@ entity (for a place, the entity asked about), not an admin. Every ordinary
 account has it for everyone, read-only accounts included, so any signed-in
 user can read every person's entries.
 
-They never return coordinates or the conditions snapshot's values; only
-whether conditions were recorded.
+They never return coordinates, the city or the conditions snapshot's values;
+only whether conditions were recorded.
 """
 
 from __future__ import annotations

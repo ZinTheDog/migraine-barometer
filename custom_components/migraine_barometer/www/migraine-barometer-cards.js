@@ -15,7 +15,7 @@
  * It stores nothing in the browser and never shows coordinates.
  */
 
-const CARD_VERSION = "0.2.1";
+const CARD_VERSION = "0.3.0";
 const DOMAIN = "migraine_barometer";
 const TAG = "migraine-barometer-log-card";
 const EDITOR_TAG = "migraine-barometer-log-card-editor";
@@ -28,7 +28,15 @@ const RECENT_COUNT = 10;
 // (ICHD-3). After that the main screen goes back to normal.
 const UNFINISHED_HOURS = 72;
 const CLOCK_SLACK_MS = 5 * 60 * 1000; // a phone's clock can be this far behind Home Assistant's
-const STEP_ACTIONS = new Set(["aura-ended", "eased-now", "eased-slept", "no-aura", "no-aura-undo", "conclude"]);
+/** The box a button sits in, for its message: its buttons change once it's done. */
+const BOX_OF = {
+  "aura-ended": "#aura-box", "no-aura": "#aura-box", "no-aura-undo": "#aura-box",
+  "eased-now": "#eased-box", "eased-slept": "#eased-box", conclude: "#conclude-box",
+};
+const STEP_BOX = { onset: "#onset-box", aura: "#aura-box", end: "#eased-box" };
+/** How every success starts. Shown only once Home Assistant has confirmed it. */
+const SAVED = "✓ Saved";
+const STARTED = `${SAVED}. The log has started.`;
 
 /*
  * The integration's check-ins, Conclude and add_dose. The card looks
@@ -315,8 +323,6 @@ function easedSource(entry) {
   return source.startsWith("check") ? "checkin" : source;
 }
 
-const CONTINUE_LATER = "Everything's kept. It's still in progress: tap Migraine in progress to add more.";
-
 /** "just now", "25 min ago", "2 h 5 min ago": how long since a dose. */
 function agoText(time, now) {
   const minutes = Math.floor((now - time) / 60000);
@@ -453,10 +459,9 @@ const STYLES = `
   --mb-progress: #F2A93B;
   --mb-on-progress: #1A1300;
   --mb-radius: var(--ha-card-border-radius, 12px);
-  /* Done for now's outline: one green with at least 3:1 against the card
-     in light (#fff, 3.41:1), dark (#1c1c1c, 5.0:1) and Calm (#1F3A5F,
-     3.37:1). */
-  --mb-later: #3A9D5D;
+  /* Send's outline: one green with at least 3:1 against the card in light
+     (#fff, 3.41:1), dark (#1c1c1c, 5.0:1) and Calm (#1F3A5F, 3.37:1). */
+  --mb-go: #3A9D5D;
   /* Behind white button text: the theme's primary, darkened so 16 px
      text reaches 4.5:1 (HA blue #009ac7 3.26:1 -> about 5.7:1). */
   --mb-accent-fill: color-mix(in srgb, var(--mb-accent) 72%, black);
@@ -531,15 +536,14 @@ button, .button {
   gap: 8px;
 }
 button.primary, .button.primary { background: var(--mb-accent-fill); color: var(--mb-on-accent); border-color: transparent; }
+/* Send: a green outline, not filled, so it doesn't look like a picked answer.
+   The inner shadow makes the line 2px without changing the button's size. */
+button.go { background: transparent; border-color: var(--mb-go); box-shadow: inset 0 0 0 1px var(--mb-go); }
 button.danger { color: var(--mb-error-text); border-color: var(--mb-error); background: transparent; }
 button.quiet { background: transparent; }
 button.block { width: 100%; }
 .conclude-offer { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
 .conclude-offer p { margin: 0; }
-/* Done for now: a green outline, not filled. The inner shadow thickens the
-   line to 2px without changing the button's size; the focus ring (accent,
-   outside, 2px gap) stays separate from it. */
-button.later { background: transparent; border-color: var(--mb-later); box-shadow: inset 0 0 0 1px var(--mb-later); }
 button.small { min-height: 44px; padding: 6px 12px; font-weight: 500; flex: 0 0 auto; }
 button:disabled, [aria-disabled="true"] { opacity: 0.5; cursor: default; }
 :focus-visible { outline: 3px solid var(--mb-accent); outline-offset: 2px; }
@@ -554,11 +558,17 @@ button:disabled, [aria-disabled="true"] { opacity: 0.5; cursor: default; }
   border-radius: calc(var(--mb-radius) * 1.5);
 }
 .start svg { width: 88px; height: 88px; }
-.start.progress { background: var(--mb-progress); color: var(--mb-on-progress); min-height: 180px; gap: 4px; }
-.start .sub { font-size: 17px; font-weight: 500; }
-.checkin { border: 2px solid var(--mb-mark); border-radius: var(--mb-radius); padding: 14px; }
+.checkin { border: 2px solid var(--mb-mark); border-radius: var(--mb-radius); padding: 14px 10px; }
 section.checkin:first-of-type { padding-top: 14px; border-top: 2px solid var(--mb-mark); }
-.checkin .chip span { min-height: 52px; font-size: 17px; padding: 10px 18px; }
+/* The check-in's few short answers: one even row for each question. Where the
+   card is too narrow for the words, four become two by two and three stack. */
+.checkin { container-type: inline-size; }
+.even { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; }
+.even .chip { display: flex; }
+.even .chip span { flex: 1; min-width: 0; min-height: 56px; padding: 4px 2px; font-size: 15px; line-height: 1.2; border-radius: var(--mb-radius); }
+/* "Moderate" is about 65px wide: four need 295px. */
+@container (max-width: 295px) { .even:not(.three) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 250px) { .even.three { grid-template-columns: minmax(0, 1fr); } }
 .badge {
   display: inline-block; padding: 2px 10px; border-radius: 999px;
   background: var(--mb-progress); color: var(--mb-on-progress); font-weight: 600;
@@ -599,14 +609,16 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-d
 .chip { position: relative; display: inline-flex; flex-direction: row; font-weight: 500; }
 .chip input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; min-height: 0; cursor: pointer; }
 .chip span {
-  display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px;
+  display: inline-flex; align-items: center; justify-content: center; text-align: center; min-height: 44px; padding: 8px 14px;
   border-radius: 999px; border: 1px solid var(--mb-line); background: var(--mb-surface);
 }
-/* Same weight checked or not, so picking an answer doesn't change its width. */
-.chip input:checked + span { background: var(--mb-accent-fill); color: var(--mb-on-accent); border-color: transparent; }
-/* The tick's space is kept on every chip, so picking one moves nothing. */
-.chip input + span::before { content: "✓ "; white-space: pre; visibility: hidden; }
-.chip input:checked + span::before { visibility: visible; }
+/* Picked: the fill, and an outline in the text color for anyone who can't
+   tell the fills apart. Same weight and border width, so nothing moves. */
+.chip input:checked + span { background: var(--mb-accent-fill); color: var(--mb-on-accent); border-color: var(--mb-text); }
+/* High-contrast modes drop our colors, so use the system's own for "picked". */
+@media (forced-colors: active) {
+  .chip input:checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
 .chip input:focus-visible + span { outline: 3px solid var(--mb-accent); outline-offset: 2px; }
 
 details { border: 1px solid var(--mb-line); border-radius: var(--mb-radius); padding: 0 12px; }
@@ -619,9 +631,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 @media (prefers-reduced-motion: reduce) { summary::before { transition: none; } }
 details > .stack { margin-top: 4px; }
 
-.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .step { border: 1px solid var(--mb-line); border-radius: var(--mb-radius); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-.step.current { border: 2px solid var(--mb-mark); background: var(--mb-surface); }
 .step.done .hint { color: var(--mb-text); }
 .step-head { display: flex; gap: 12px; align-items: center; font-size: 17px; }
 .mark {
@@ -629,14 +639,12 @@ details > .stack { margin-top: 4px; }
   display: inline-flex; align-items: center; justify-content: center;
   border: 2px solid currentColor; font-weight: 700;
 }
-.step.current .mark { border-color: var(--mb-mark); }
 .step.done .mark { background: var(--mb-accent-fill); color: var(--mb-on-accent); border-color: transparent; }
 label.inline { flex-direction: row; align-items: center; gap: 12px; font-weight: 500; min-height: 44px; }
 label.inline input[type="checkbox"] { width: 26px; height: 26px; min-height: 0; flex: 0 0 auto; accent-color: var(--mb-accent); }
 .status { padding: 12px; border-radius: var(--mb-radius); background: var(--mb-surface); }
 /* In the flow next to the control that caused it: it never covers one. */
-/* A success has the same amber outline as the current Next steps window
-   (Aura ended), on every screen. */
+/* A success has an amber outline, on every screen. */
 .unsure:not(:empty) { margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--mb-line); border-left: 8px solid var(--mb-accent); border-radius: var(--mb-radius); display: flex; flex-direction: column; gap: 8px; }
 .message {
   padding: 12px; border-radius: var(--mb-radius); border: 2px solid var(--mb-mark);
@@ -647,6 +655,9 @@ label.inline input[type="checkbox"] { width: 26px; height: 26px; min-height: 0; 
    sign and bold text. The sign is decoration (the live region says it). */
 .message.error { border-color: var(--mb-error); border-left-width: 8px; color: var(--mb-error-text); font-weight: 600; }
 .message.error::before { content: "⚠\\FE0E  "; content: "⚠\\FE0E  " / ""; }
+/* A question's own "Saved" sits beside its name, so answering the next one
+   doesn't move under the finger. */
+.message.saved { display: inline-block; margin-left: 10px; padding: 0; border: 0; background: none; font-size: 15px; font-weight: 600; white-space: nowrap; }
 .big { font-size: 22px; font-weight: 700; }
 ul.recent { list-style: none; margin: 0; padding: 0; }
 ul.recent li { padding: 8px 0; border-top: 1px solid var(--mb-line); }
@@ -800,7 +811,12 @@ class MigraineBarometerCard extends HTMLElement {
     this._unfinished = null; // the newest saved attack, in full, if it has no end time
     this._unfinishedLoading = false;
     this._unfinishedAgain = false;
-    this._finish = null; // {id, entry, from}: the saved attack on the Finish screen
+    // {id, entry, from}: the saved attack on the attack screen. from: "main"
+    // (the one in progress, see _showCurrent) or "history" (an older one).
+    this._finish = null;
+    this._shownId = null; // the attack the attack screen last showed
+    this._newest = null; // the newest saved attack as listed, for Reopen
+    this._newestStale = true;
     this._endKnown = new Map(); // entry ID -> whether its log is concluded
     this._checkIn = emptyCheckIn(); // the check-in being answered (memory only)
     this._checkInManual = false; // "Check in now" was tapped
@@ -841,6 +857,8 @@ class MigraineBarometerCard extends HTMLElement {
       this._history = emptyHistory();
       this._unfinished = null;
       this._finish = null;
+      this._newest = null;
+      this._newestStale = true;
       this._endKnown = new Map();
       if (this._view === "finish") this._view = "main";
       this._unsubscribe();
@@ -953,7 +971,7 @@ class MigraineBarometerCard extends HTMLElement {
     if (old !== this) {
       for (const name of [
         "_view", "_person", "_openEntry", "_lastOpenId", "_lastSaved", "_unfinished", "_finish", "_endKnown",
-        "_stepEdit", "_stepValue", "_typing", "_typedFrom", "_openSections", "_med", "_checkIn", "_checkInManual",
+        "_shownId", "_stepEdit", "_stepValue", "_typing", "_typedFrom", "_openSections", "_med", "_checkIn", "_checkInManual",
         // A save under way, or one that went wrong, is this card's now (see _live).
         "_busy", "_anchor",
       ]) this[name] = old[name];
@@ -1466,8 +1484,9 @@ class MigraineBarometerCard extends HTMLElement {
    * Run a user action: busy state, a message, then refresh. If it takes too
    * long the buttons come back, and it goes on by itself. If the card is
    * replaced meanwhile, the new one shows how it ended.
+   * inline: a success goes beside the question's name (see _placeMessage).
    */
-  async _run(fn, success) {
+  async _run(fn, success, { inline = false } = {}) {
     if (this._busy) return false;
     this._busy = true;
     this._message = null;
@@ -1499,14 +1518,16 @@ class MigraineBarometerCard extends HTMLElement {
       error = new Error("That wasn't saved: it was changed somewhere else. Try again.");
     }
     card._say(ask || error?.quiet ? null : error ? errorText(error) : success, Boolean(error), anchor);
-    if ((card !== this || !holding) && card._message) card._message.reveal = false; // nobody tapped just now
+    if (card._message && !error) card._message.inline = inline;
+    // Nobody tapped just now, or the person has moved on to the next question: don't move the page.
+    if ((card !== this || !holding || card._message?.inline) && card._message) card._message.reveal = false;
     card._signature = "";
     card._update();
     if (ask) {
       card._ask({
         run: () => {
           ask.allow?.();
-          card._run(fn, success);
+          card._run(fn, success, { inline });
         },
         ...ask,
       });
@@ -1575,7 +1596,7 @@ class MigraineBarometerCard extends HTMLElement {
       if (scroller) scroller.scrollTop -= rect.height + gap;
       return;
     }
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const still = message.inline || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
     if (still || !box.animate) {
       box.remove();
       return;
@@ -1599,7 +1620,8 @@ class MigraineBarometerCard extends HTMLElement {
   /**
    * Put the message in the flow (never over a control): on the main screen
    * right under History, elsewhere right after the control (or its row)
-   * that caused it. No message, no space.
+   * that caused it. An answered question shows it beside its name, where it
+   * takes no space. No message, no space.
    */
   _placeMessage(root) {
     const m = this._message;
@@ -1623,7 +1645,12 @@ class MigraineBarometerCard extends HTMLElement {
     } catch (_err) {
       anchor = null;
     }
-    const at = anchor?.closest(".row, .med-row, label, .field, fieldset") || anchor;
+    const name = m.inline && (anchor?.closest("fieldset") || anchor?.closest(".field, label"))?.querySelector(".q");
+    if (name) {
+      name.insertAdjacentHTML("beforeend", `<span class="message saved" aria-hidden="true">${esc(m.text)}</span>`);
+      return;
+    }
+    const at = anchor?.closest(".chip")?.closest("fieldset") || anchor?.closest(".row, .med-row, label, .field, fieldset") || anchor;
     if (at) at.insertAdjacentHTML("afterend", html);
     else stack?.insertAdjacentHTML("afterbegin", html);
   }
@@ -1685,10 +1712,11 @@ class MigraineBarometerCard extends HTMLElement {
     const known = attack && attack.state !== "unavailable" && attack.state !== "unknown";
     const openId = attack?.state === "on" ? attack?.attributes?.entry_id || null : null;
     if (known && openId !== this._lastOpenId) {
-      if (openId !== (this._openEntry?.entry_id ?? null)) this._dropTyped("o", openId);
+      if (!openId && this._lastOpenId && this._unfinished?.entry_id === this._lastOpenId) {
+        this._carryTyped("o", "f", this._lastOpenId); // saved by an automation, maybe: still in progress
+      } else if (openId !== (this._openEntry?.entry_id ?? null)) this._dropTyped("o", openId);
       if (openId && openId !== this._openEntry?.entry_id) {
-        this._med = emptyMed();
-        this._stepEdit = null;
+        this._shows(openId);
         // Medications or groups may have changed under Reconfigure.
         this._refreshPerson().then(() => this._render());
       }
@@ -1744,6 +1772,29 @@ class MigraineBarometerCard extends HTMLElement {
     if (lost) this._say("That log was closed or deleted somewhere else, so the text you were typing wasn't saved.", true, null);
   }
 
+  /**
+   * The attack in progress went from open to saved, or back: what's being
+   * typed goes along, and is saved once the attack is loaded.
+   */
+  _carryTyped(from, to, entryId) {
+    this._dropTyped(from, entryId);
+    for (const id of Object.keys(this._typing)) {
+      if (!id.startsWith(`${from}-`)) continue;
+      const next = `${to}${id.slice(1)}`;
+      this._typing[next] = this._typing[id];
+      this._typedFrom[next] = this._typedFrom[id];
+      delete this._typing[id];
+      delete this._typedFrom[id];
+    }
+    this._recheckLater(to);
+  }
+
+  /** Save what's typed for this screen once its attack is loaded (see _recheckTyped). */
+  _recheckLater(scope) {
+    if (!Object.keys(this._typing).some((id) => id.startsWith(`${scope}-`))) return;
+    this._restored ||= { current: this._person?.current_entry_id ?? null, tried: new Set() };
+  }
+
   /** After a reconnect, with the attack loaded again: save what was typed. */
   async _recheckTyped(scope) {
     if (!this._restored) return;
@@ -1761,7 +1812,7 @@ class MigraineBarometerCard extends HTMLElement {
   }
 
   /**
-   * Save a text or number box of the open attack or the Finish screen, to
+   * Save a text or number box of the attack screen, to
    * the attack it was typed for. If that field changed somewhere else since
    * typing began, ask first.
    */
@@ -1853,9 +1904,9 @@ class MigraineBarometerCard extends HTMLElement {
     if (entry?.entry_id) this._endKnown.set(entry.entry_id, this._isConcluded(entry));
   }
 
-  /** Why a saved attack still counts as in progress. */
+  /** Why an attack still counts as in progress. */
   _openLogText() {
-    return this._has("conclude") ? "Saved, but the log isn't concluded yet." : "Saved, but it has no end time yet.";
+    return this._has("conclude") ? "The log isn't concluded yet." : "It has no end time yet.";
   }
 
   /**
@@ -1895,6 +1946,7 @@ class MigraineBarometerCard extends HTMLElement {
    * whether it still counts (see _unfinishedNow), checked at each render.
    */
   async _loadUnfinished() {
+    this._newestStale = true;
     if (this._api !== true || !this._entityId) return;
     if (this._unfinishedLoading) {
       this._unfinishedAgain = true;
@@ -2009,18 +2061,55 @@ class MigraineBarometerCard extends HTMLElement {
     }, seconds * 1000);
   }
 
-  /** The not-closed-out attack the main screen offers, if any, right now. */
+  /** The saved attack that's still in progress, if any, right now. */
   get _unfinishedNow() {
     const entry = this._unfinished;
-    if (!entry || this._isConcluded(entry) || this._isOpen || !this._field("end_time")) return null;
+    if (!entry || this._isConcluded(entry) || this._isOpen || !(this._has("conclude") || this._field("end_time"))) return null;
     return unfinishedOnset(entry.onset, new Date()) ? entry : null;
   }
 
-  /** Open the Finish screen (Next steps) for a saved attack. */
-  _openFinish(entryId, known = null) {
-    this._finish = { id: entryId, entry: known?.entry_id === entryId ? known : null, from: this._view };
-    this._med = { choice: "", other: "", time: null, follow: true, remember: true };
+  /** The attack screen is about to show this attack: another one's half-filled forms are done. */
+  _shows(entryId) {
+    if (this._shownId === entryId) return;
+    this._shownId = entryId;
+    this._med = emptyMed();
     this._stepEdit = null;
+  }
+
+  /**
+   * An attack in progress always shows its attack screen, whether it's
+   * stored as open or as saved (an automation can save it; before 0.3 the
+   * card did). There's no screen in between. Called before each redraw.
+   */
+  _showCurrent() {
+    if (this._view === "finish" && this._finish?.from === "main") {
+      const { id, entry } = this._finish;
+      if (this._isOpen) {
+        if (id === this._lastOpenId) this._carryTyped("f", "o", id); // open again
+        else this._dropTyped("f", null);
+      } else if (entry && (this._isConcluded(entry) || !unfinishedOnset(entry.onset, new Date()))) {
+        if (this._unfinished?.entry_id === id) this._unfinished = null;
+        this._dropTyped("f", null);
+      } else return;
+      this._finish = null;
+      this._view = "main";
+    }
+    // Not while something runs: it may be the one ending this log.
+    if (this._view !== "main" || this._busy || this._api !== true || this._attack?.state !== "off") return;
+    const entry = this._unfinishedNow;
+    if (!entry) return;
+    this._shows(entry.entry_id);
+    this._dropTyped("f", entry.entry_id);
+    this._recheckLater("f");
+    this._finish = { id: entry.entry_id, entry, from: "main" };
+    this._view = "finish";
+    this._loadFinish();
+  }
+
+  /** Open the attack screen for a saved attack: an older one from History, or one that isn't loaded yet. */
+  _openFinish(entryId, known = null) {
+    this._finish = { id: entryId, entry: known?.entry_id === entryId ? known : null, from: this._view === "history" ? "history" : "main" };
+    this._shows(entryId);
     this._clearTyping("f-");
     this._view = "finish";
     this._signature = "";
@@ -2037,7 +2126,7 @@ class MigraineBarometerCard extends HTMLElement {
       // Deleted elsewhere: back to where it was opened from.
       if (this._unfinished?.entry_id === id) this._unfinished = null;
       this._closeFinish();
-      this._say("That attack was deleted in another window.", false, null);
+      if (!this._busy) this._say("That attack was deleted in another window.", false, null); // else: here, just now
       this._render();
       return;
     }
@@ -2054,7 +2143,7 @@ class MigraineBarometerCard extends HTMLElement {
     if (full) this._recheckTyped("f");
   }
 
-  /** Leave the Finish screen, back to where it was opened from. */
+  /** Leave a saved attack's screen, back to where it was opened from. */
   _closeFinish() {
     const from = this._finish?.from === "history" ? "history" : "main";
     this._finish = null;
@@ -2116,25 +2205,92 @@ class MigraineBarometerCard extends HTMLElement {
     const ctx = this._ctx();
     const finishing = ctx.finish;
     if (!this._has("conclude")) {
-      if (!finishing) this._run(() => this._call("save"), "Migraine log concluded.");
+      if (!finishing) this._run(() => this._call("save"), `${SAVED}. Migraine log concluded.`);
       return;
     }
-    this._run(() => this._concludeWork(), "Migraine log concluded.");
+    this._run(() => this._concludeWork(), `${SAVED}. Migraine log concluded.`);
   }
 
   /**
    * What Conclude does (with the conclude action): end the person's log in
-   * progress, and leave the Finish screen if it was that log. Every change on the open or Finish screen is saved as it's made,
+   * progress, and leave its screen. Every change there is saved as it's made,
    * so nothing unsaved is lost. Used by Conclude and Send and conclude.
    */
   async _concludeWork() {
-    const ctx = this._ctx();
+    const { id } = this._ctx();
     await this._call("conclude");
-    const card = this._live;
-    if (ctx.finish) {
-      if (card._unfinished?.entry_id === ctx.id) card._unfinished = null;
-      card._closeFinish();
+    this._live._leaveLog(id);
+  }
+
+  /** A log was concluded or deleted here: don't show it as in progress any more. */
+  _leaveLog(id) {
+    if (this._unfinished?.entry_id === id) this._unfinished = null;
+    if (this._view === "finish" && this._finish?.id === id) this._closeFinish();
+  }
+
+  /** Delete this log: the one on the attack screen, open or saved, after asking. */
+  _askDeleteLog() {
+    const { finish, id, onset } = this._ctx();
+    const when = onset ? ` that ${this._startedText(onset).replace(/^S/, "s")}` : "";
+    this._ask({
+      title: "Delete this log?",
+      text: `The log${when} will be deleted, with its medications, check-ins and notes. This can't be undone.`,
+      confirm: "Delete",
+      run: () =>
+        this._run(async () => {
+          if (finish) await this._call("delete_entry", { entry_id: id });
+          else await this._call("discard");
+          this._live._leaveLog(id);
+        }, "Log deleted."),
+    });
+  }
+
+  /* --- Reopening a concluded log --------------------------------------- */
+
+  /**
+   * Whether a listed attack can be reopened: concluded, begun within the last
+   * 72 hours, and nothing else in progress. The caller sees to it that it's
+   * the newest; the integration checks all of it again.
+   */
+  _canReopen(listed) {
+    if (!this._has("reopen") || this._api !== true || !listed?.concluded_at) return false;
+    if (this._isOpen || this._person?.current_entry_id || this._unfinishedNow) return false;
+    return unfinishedOnset(listed.onset, new Date());
+  }
+
+  /** The newest saved attack, for the main screen's Reopen. Asked for again after each change to the log. */
+  async _loadNewest() {
+    if (!this._newestStale || this._api !== true || !this._has("reopen")) return;
+    this._newestStale = false;
+    const person = this._entityId;
+    try {
+      const response = await this._call(
+        "list_entries",
+        { people: [person], status: "saved", limit: 1 },
+        { response: true, target: false },
+      );
+      if (person !== this._entityId || this._newestStale) return; // it changed meanwhile
+      this._newest = (response?.entries || []).pop() || null;
+      this._render();
+    } catch (_err) {
+      this._newestStale = true; // on a later redraw
     }
+  }
+
+  _reopenHtml(listed) {
+    const onset = parseTime(listed.onset);
+    this._renderAt(new Date(onset.getTime() + UNFINISHED_HOURS * 3600 * 1000)); // not after that
+    return `<button data-action="reopen" data-entry="${esc(listed.entry_id)}" aria-describedby="reopen-hint" ${this._disabled()}>Reopen this log</button>
+  <p class="hint" id="reopen-hint">${esc(this._startedText(onset))}. Everything recorded in it is kept.</p>`;
+  }
+
+  _reopen(entryId) {
+    this._run(async () => {
+      await this._call("reopen", { entry_id: entryId });
+      const card = this._live;
+      card._newest = null;
+      if (card._view === "history") card._view = "main";
+    }, `${SAVED}. The log is open again, with everything recorded in it.`);
   }
 
   /** edit_entry on the attack being finished. */
@@ -2174,18 +2330,25 @@ class MigraineBarometerCard extends HTMLElement {
     return toInput(dueAt, haZone).slice(11, 16) === String(end).slice(0, 5);
   }
 
-  /** The check-in prompt (when one is due or asked for), or the quiet-hours note. */
+  /** The check-in prompt at the top of the card, when one is due. */
   _renderCheckInArea() {
     if (!this._has("check_in")) return "";
     const state = this._checkInState();
-    if (state && !state.due) this._renderAt(state.dueAt); // show it when it's due
-    if (state?.due) return this._renderCheckIn(state.next.kind);
+    if (state?.dueAt && !state.due) this._renderAt(state.dueAt); // show it when it's due
+    return state?.due ? this._renderCheckIn(state.next.kind) : "";
+  }
+
+  /** Under How it's going: Check in now (or its questions), and when the next one is. */
+  _renderCheckInNow(ctx) {
+    if (!this._has("check_in") || (ctx.finish && !this._isCurrent(ctx.id))) return "";
+    const state = this._checkInState();
+    if (state?.due) return ""; // it's at the top
     if (this._checkInManual) return this._renderCheckIn("manual");
-    if (state?.dueAt) {
-      const when = this._startedText(state.dueAt).replace(/^Started /, "");
-      return `<p class="hint" id="checkin-next">Next check-in ${esc(when)}${state.deferred ? " (after quiet hours)" : ""}</p>`;
-    }
-    return "";
+    const when = state?.dueAt ? this._startedText(state.dueAt).replace(/^Started /, "") : "";
+    return `<div class="stack">
+  <button data-action="check-in-manual" ${this._disabled()}>Check in now</button>
+  ${when ? `<p class="hint" id="checkin-next">Next check-in ${esc(when)}${state.deferred ? " (after quiet hours)" : ""}</p>` : ""}
+</div>`;
   }
 
   _renderCheckIn(rawKind) {
@@ -2193,7 +2356,7 @@ class MigraineBarometerCard extends HTMLElement {
     const draft = this._checkIn;
     const chips = (name, legend, choices, value) => `<fieldset>
   <legend>${esc(legend)}</legend>
-  <div class="chips">${choices
+  <div class="even ${choices.length === 3 ? "three" : ""}" style="--n: ${choices.length}">${choices
     .map(
       ([v, label], i) => `<label class="chip"><input type="radio" name="${name}" id="${name}-${i}" value="${v}" data-field="${name}"
         ${value === v ? "checked" : ""}><span>${esc(label)}</span></label>`,
@@ -2217,7 +2380,7 @@ class MigraineBarometerCard extends HTMLElement {
       : ""
   }
   <div class="row">
-    <button class="primary" data-action="check-in-send" ${ready && !this._busy ? "" : "disabled"}>Send</button>
+    <button class="go" data-action="check-in-send" ${ready && !this._busy ? "" : "disabled"}>Send</button>
     ${kind === "manual" ? `<button class="quiet" data-action="check-in-cancel" ${this._disabled()}>Cancel</button>` : ""}
   </div>
   ${
@@ -2263,7 +2426,7 @@ class MigraineBarometerCard extends HTMLElement {
 
   /** Send the check-in: one tap per answer, then Send. */
   _sendCheckIn() {
-    this._run(() => this._checkInWork(), "Check-in sent. Thank you.");
+    this._run(() => this._checkInWork(), `${SAVED}. Check-in sent, thank you.`);
   }
 
   /**
@@ -2282,7 +2445,7 @@ class MigraineBarometerCard extends HTMLElement {
       } catch (err) {
         throw new Error(`Check-in sent, but the migraine log isn't concluded: ${errorText(err)}`);
       }
-    }, "Check-in sent. Migraine log concluded.");
+    }, `${SAVED}. Check-in sent and migraine log concluded.`);
   }
 
   /** The check-in itself; the answers are cleared only once it's sent. */
@@ -2313,6 +2476,7 @@ class MigraineBarometerCard extends HTMLElement {
 
   _render() {
     if (!this._config || !this._hass) return;
+    this._showCurrent();
     this._offerNow = false; // set again if a check-in shows the conclude offer
     const root = this.shadowRoot;
     // Keep focus and caret across a re-render.
@@ -2558,25 +2722,7 @@ class MigraineBarometerCard extends HTMLElement {
       days && days.state !== "unknown" && days.state !== "unavailable" && !Number.isNaN(daysNum)
         ? `${daysNum} ${daysNum === 1 ? "day" : "days"} since the last attack`
         : "No attacks logged yet";
-    const unfinished = this._unfinishedNow;
-    if (unfinished) {
-      const onset = parseTime(unfinished.onset);
-      this._renderAt(new Date(onset.getTime() + UNFINISHED_HOURS * 3600 * 1000)); // back to normal then
-      const started = this._startedText(onset);
-      return `
-<section>
-  <button class="start progress" data-action="finish" data-entry="${esc(unfinished.entry_id)}" ${this._disabled()}
-    aria-describedby="start-who">
-    <span>Migraine in progress</span>
-    <span class="sub">${esc(started)}</span>
-    <span class="sub">Tap to add more information</span>
-  </button>
-  <p id="start-who" class="muted">${name} · ${this._has("conclude") ? "saved, but the log isn't concluded yet" : "saved, but not closed out yet: it has no end time"}</p>
-  <button data-action="ask-start-new" ${this._disabled()}>Start a new attack</button>
-  <p class="big">${esc(line)}</p>
-  <button data-action="history" ${this._disabled()}>History</button>
-</section>`;
-    }
+    this._loadNewest();
     return `
 <section>
   <button class="start" data-action="start" ${this._disabled()} aria-describedby="start-who">
@@ -2586,6 +2732,7 @@ class MigraineBarometerCard extends HTMLElement {
   <p id="start-who" class="muted">${name} · starts now and records the conditions</p>
   <p class="big">${esc(line)}</p>
   <button data-action="history" ${this._disabled()}>History</button>
+  ${this._canReopen(this._newest) ? this._reopenHtml(this._newest) : ""}
 </section>`;
   }
 
@@ -2628,7 +2775,7 @@ class MigraineBarometerCard extends HTMLElement {
               ${String(current) === v ? "checked" : ""}><span>${esc(label)}</span></label>`,
           )
           .join("");
-        return `<fieldset ${described}><legend>${esc(fieldLabel(key))}</legend>${hintHtml}<div class="chips">${chips}</div></fieldset>`;
+        return `<fieldset ${described}><legend class="q">${esc(fieldLabel(key))}</legend>${hintHtml}<div class="chips">${chips}</div></fieldset>`;
       }
       case "multiselect": {
         const picked = Array.isArray(value) ? value : [];
@@ -2638,7 +2785,7 @@ class MigraineBarometerCard extends HTMLElement {
               ${picked.includes(o) ? "checked" : ""}><span>${esc(optionLabel(key, o))}</span></label>`,
           )
           .join("");
-        return `<fieldset ${described}><legend>${esc(fieldLabel(key))}</legend>${hintHtml}<div class="chips">${chips}</div></fieldset>`;
+        return `<fieldset ${described}><legend class="q">${esc(fieldLabel(key))}</legend>${hintHtml}<div class="chips">${chips}</div></fieldset>`;
       }
       case "number": {
         const min = field.min ?? 0;
@@ -2649,21 +2796,21 @@ class MigraineBarometerCard extends HTMLElement {
           // Not a <label>: a browser passes a tap on a label (its name, or
           // the "Not set" beside the slider) on to the slider as a click,
           // which saved 0. aria-labelledby names it instead.
-          return `<div class="field"><span id="${id}-name">${esc(fieldLabel(key))}</span>${hintHtml}
+          return `<div class="field"><span class="q" id="${id}-name">${esc(fieldLabel(key))}</span>${hintHtml}
   <span class="severity"><input id="${id}" type="range" aria-labelledby="${id}-name"${isEmpty(value) ? ' class="unset"' : ""} min="${min}" max="${max}" step="${step}" value="${isEmpty(value) ? min : esc(value)}" ${data} ${described}
     aria-valuetext="${isEmpty(value) ? "Not set" : `${esc(value)} out of ${max}`}">
   <output for="${id}">${esc(shown)}</output>${isEmpty(value) ? "" : clear(fieldLabel(key))}</span>
 </div>`;
         }
         const typed = this._typing[id];
-        return `<label for="${id}">${esc(fieldLabel(key))}${hintHtml}
+        return `<label for="${id}"><span class="q">${esc(fieldLabel(key))}</span>${hintHtml}
   <span class="unit"><input id="${id}" type="number" inputmode="decimal" min="${min}" max="${max}" step="${step}"
     value="${esc(typed ?? value ?? "")}" ${data} ${described}>${field.unit ? `<span>${esc(field.unit)}</span>` : ""}</span>
 </label>`;
       }
       case "time": {
         const date = parseTime(value);
-        return `<label for="${id}">${esc(fieldLabel(key))}${hintHtml}
+        return `<label for="${id}"><span class="q">${esc(fieldLabel(key))}</span>${hintHtml}
   <span class="with-clear"><input id="${id}" type="datetime-local" value="${esc(toInput(date, tz))}" max="${esc(toInput(new Date(), tz))}" ${data} ${described}>
   ${date ? clear(fieldLabel(key)) : ""}</span>
 </label>`;
@@ -2673,7 +2820,7 @@ class MigraineBarometerCard extends HTMLElement {
         const typed = this._typing[id];
         const saveHint = scope === "h" ? "" : "Saved when you leave the box.";
         const hints = [hint, saveHint].filter(Boolean).join(" ");
-        return `<label for="${id}">${esc(fieldLabel(key))}${hints ? `<span class="hint" id="${id}-hint">${esc(hints)}</span>` : ""}
+        return `<label for="${id}"><span class="q">${esc(fieldLabel(key))}</span>${hints ? `<span class="hint" id="${id}-hint">${esc(hints)}</span>` : ""}
   <textarea id="${id}" maxlength="${field.max_length ?? 2000}" ${data} ${hints ? `aria-describedby="${id}-hint"` : ""}>${esc(typed ?? value ?? "")}</textarea>
 </label>`;
       }
@@ -2703,33 +2850,41 @@ class MigraineBarometerCard extends HTMLElement {
 
   /* --- The open attack ------------------------------------------------ */
 
-  /** A saved attack that isn't closed out: the attack screen, Next steps and all. */
+  /** An attack that's stored as saved, on the attack screen. */
   _renderFinish() {
     const name = esc(this._entities.name);
-    const back = `<div class="nav"><button class="quiet" data-action="finish-done" aria-label="Back to ${name}'s ${this._finish?.from === "history" ? "history" : "main screen"}">← Back</button></div>`;
-    if (!this._finish?.entry) {
+    const { from, entry, retrying } = this._finish || {};
+    const back = `<div class="nav"><button class="quiet" data-action="finish-done" aria-label="Back to ${name}'s ${from === "history" ? "history" : "main screen"}">← Back</button></div>`;
+    if (!entry) {
       // A deleted attack goes straight back (see _loadFinish); this only waits.
-      return this._finish?.retrying
+      return retrying
         ? `${back}<p role="status">Couldn't load the attack yet. Trying again…</p>`
         : `${back}<p role="status">Loading the attack…</p>`;
     }
-    return `${back}${this._renderOpen(this._ctx())}`;
+    // The one in progress has nowhere to go back to: this is its screen.
+    return `${from === "history" ? back : ""}${this._renderOpen(this._ctx())}`;
   }
 
+  /**
+   * The attack screen: medication, aura, how it's going, then the ending.
+   * That's the usual order, not steps: anything can be filled in any time,
+   * and everything is saved as it's tapped.
+   */
   _renderOpen(ctx = this._ctx()) {
     const hass = this._hass;
     const { onset, ended, scope } = ctx;
     const entry = ctx.entry;
+    const older = ctx.finish && this._finish?.from === "history";
+    if (ctx.finish && !older && onset) this._renderAt(new Date(onset.getTime() + UNFINISHED_HOURS * 3600 * 1000)); // back to normal then
     const summary = entry ? entrySummary(hass, entry) : localizeSummary(hass, ctx.summary, ctx.summaryOnset);
     const heading = ended
       ? `Headache eased at ${esc(fmtTime(hass, ended))} — conclude the log when you're ready`
-      : ctx.finish
-        ? "Migraine in progress"
-        : "Attack in progress";
+      : "Migraine in progress";
     const tz = timeZoneOf(hass);
     const now = new Date();
     const values = entry?.fields || {};
     const name = esc(this._entities.name);
+    const busy = this._disabled();
 
     // Medication
     const meds = this._medications;
@@ -2754,11 +2909,6 @@ class MigraineBarometerCard extends HTMLElement {
         }</li>`;
       })
       .join("");
-
-    // Quick details
-    const severity = this._field("headache_severity");
-    const notes = this._field("notes");
-    const more = this._groupedFields(scope, values, QUICK_FIELDS, scope);
     const remember =
       choice === OTHER
         ? this._canRemember
@@ -2767,28 +2917,35 @@ class MigraineBarometerCard extends HTMLElement {
           : `<p class="hint">To keep it as an option, add it to ${name}'s list under Reconfigure.</p>`
         : "";
 
+    // How it's going
+    const severity = this._field("headache_severity");
+    const notes = this._field("notes");
+    const more = this._groupedFields(scope, values, QUICK_FIELDS, scope);
+    const askNew = !older && (ctx.finish || this._has("conclude"));
+
     return `
 <section>
   <div class="status" role="status">
     <h2 tabindex="-1">${heading}</h2>
-    ${onset ? `<p>${esc(ctx.finish ? this._startedText(onset) : `Started at ${fmtTime(hass, onset)}`)}</p>` : ""}
-    ${ctx.finish && !this._isConcluded(entry) ? `<p><span class="badge">In progress</span> ${esc(this._openLogText())}</p>` : ""}
+    ${onset ? `<p>${esc(this._startedText(onset))}</p>` : ""}
+    ${older && !this._isConcluded(entry) ? `<p><span class="badge">In progress</span> ${esc(this._openLogText())}</p>` : ""}
     ${summary ? `<p class="muted">${esc(summary)}</p>` : ""}
+    <p>Everything saves as you go. You can close this any time and come back.</p>
   </div>
-  ${this._renderCheckIns(entry)}
   ${
-    this._has("check_in") && !this._checkInManual && !this._checkInState()?.due && (!ctx.finish || this._isCurrent(ctx.id))
-      ? `<button class="small quiet" data-action="check-in-manual" ${this._disabled()}>Check in now</button>`
-      : ""
+    this._api !== true || !ctx.id
+      ? ""
+      : this._stepEdit === "onset"
+        ? `<div class="step" id="onset-box">${this._stepEditor("onset", false)}</div>`
+        : `<div id="onset-box"><button class="small quiet" data-action="step-edit" data-step="onset" ${busy}>Change start time</button></div>`
   }
-  ${this._renderSteps(values, ended, ctx)}
 </section>
 <section aria-labelledby="med-h">
   <h3 id="med-h">Medication</h3>
   ${noMeds}
   ${taken ? `<ul class="recent" aria-label="Taken so far">${taken}</ul>` : ""}
   <label for="med-choice">Which medication
-    <select id="med-choice" data-field="med-choice" ${this._disabled()}>${options}</select>
+    <select id="med-choice" data-field="med-choice" ${busy}>${options}</select>
   </label>
   ${
     choice === OTHER
@@ -2805,35 +2962,48 @@ class MigraineBarometerCard extends HTMLElement {
   </label>
   <button class="primary" data-action="medication" ${canLog && !this._busy ? "" : "disabled"}>Took medication</button>
 </section>
+<section aria-labelledby="aura-h">
+  <h3 id="aura-h">Aura</h3>
+  ${this._renderAura(values, ctx)}
+</section>
 <section aria-labelledby="more-h">
   <h3 id="more-h">How it's going</h3>
   ${severity ? this._fieldHtml(scope, severity, values.headache_severity) : ""}
   ${notes ? this._fieldHtml(scope, notes, values.notes) : ""}
+  ${this._renderCheckIns(entry)}
+  ${this._renderCheckInNow(ctx)}
   ${more ? `<h3>More details</h3>${more}` : ""}
+  ${this._moreQuestions()}
+</section>
+<section aria-labelledby="ending-h">
+  <h3 id="ending-h">Ending</h3>
+  ${this._renderEnding(ended, ctx)}
+</section>
+<section aria-label="This log">
+  ${older ? "" : `<button data-action="history" ${busy}>History</button>`}
+  ${askNew ? `<button class="quiet" data-action="ask-start-new" ${busy}>This is a new migraine</button>` : ""}
+  <button class="danger" data-action="ask-delete-log" ${busy}>Delete this log</button>
 </section>`;
   }
 
-  /**
-   * The open attack's next steps, the current one highlighted: aura ended,
-   * attack over (when the person's fields include an end time), then Save.
-   */
-  _renderSteps(values, ended, ctx = this._ctx()) {
-    const hass = this._hass;
-    const tz = timeZoneOf(hass);
-    const aura = parseTime(ctx.entry?.aura_end);
-    const auraFromSummary = !ctx.finish && !ctx.entry && /Aura ended/.test(ctx.summary || "");
-    const noAura = values.aura_side === "none";
-    const auraDone = Boolean(aura) || noAura || auraFromSummary;
-    const endField = this._field("end_time");
-    const endDone = Boolean(ended);
-    const current = !auraDone ? "aura" : endField && !endDone ? "end" : "save";
-    const busy = this._disabled();
+  /** Where more questions can be switched on, when a common group is off for this person. */
+  _moreQuestions() {
+    const groups = this._person?.groups || {};
+    const off = ["common_triggers", "symptom_detail"].filter((group) => groups[group] === false);
+    if (!off.length) return "";
+    const name = esc(this._entities.name);
+    return `<p class="hint" id="more-questions">More questions can be switched on: ${off.map((group) => GROUP_LABELS[group]).join(" and ")}. An administrator does it on the Migraine Barometer page (Settings > Devices &amp; services): the gear next to ${name} > Change settings.</p>`;
+  }
 
-    const editor = (step, done) => {
-      if (this._stepEdit !== step) return "";
-      return `<div class="stack">
-  <label for="step-time">${step === "aura" ? "When did the aura end?" : "When did the headache ease?"}
-    <input id="step-time" data-field="step-time" type="datetime-local" value="${esc(this._stepValue || "")}" max="${esc(toInput(new Date(), tz))}">
+  /** The time box for the start, the aura's end or the headache easing. */
+  _stepEditor(step, done) {
+    const busy = this._disabled();
+    const title = { onset: "When did it start?", aura: "When did the aura end?", end: "When did the headache ease?" }[step];
+    const hint = step === "onset" ? "The weather recorded at the start stays as it is. It isn't taken again for the new time." : "";
+    return `<div class="stack">
+  <label for="step-time">${title}
+    ${hint ? `<span class="hint" id="step-hint">${hint}</span>` : ""}
+    <input id="step-time" data-field="step-time" type="datetime-local" ${hint ? 'aria-describedby="step-hint"' : ""} value="${esc(this._stepValue || "")}" max="${esc(toInput(new Date(), timeZoneOf(this._hass)))}">
   </label>
   <div class="row">
     <button class="primary" data-action="step-save" data-step="${step}" ${busy}>Save time</button>
@@ -2841,81 +3011,76 @@ class MigraineBarometerCard extends HTMLElement {
     <button class="quiet" data-action="step-cancel" ${busy}>Cancel</button>
   </div>
 </div>`;
-    };
-    const step = (key, n, title, done, status, buttons, help = "") => {
-      const isCurrent = current === key;
-      return `<li class="step ${done ? "done" : ""} ${isCurrent ? "current" : ""}" ${isCurrent ? 'aria-current="step"' : ""}>
-  <div class="step-head"><span class="mark" aria-hidden="true">${done ? "✓" : n}</span>
+  }
+
+  /** One thing that happens in an attack: its status and its buttons, or its time box. */
+  _stepBox(id, step, { title, done, status, buttons, help = "" }) {
+    return `<div class="step ${done ? "done" : ""}" id="${id}">
+  <div class="step-head">${done ? `<span class="mark" aria-hidden="true">✓</span>` : ""}
     <span><strong>${title}</strong><br><span class="hint">${esc(status)}</span></span></div>
   ${help ? `<p class="hint">${esc(help)}</p>` : ""}
-  ${this._stepEdit === key ? editor(key, done) : `<div class="row">${buttons(isCurrent)}</div>`}
-</li>`;
-    };
+  ${step && this._stepEdit === step ? this._stepEditor(step, done) : buttons ? `<div class="row">${buttons}</div>` : ""}
+</div>`;
+  }
 
-    const items = [];
-    let n = 1;
-    items.push(
-      step(
-        "aura",
-        n++,
-        "Aura ended",
-        auraDone,
-        aura ? `At ${fmtTime(hass, aura)}` : noAura ? "No aura this time" : auraDone ? "Recorded" : "Not yet",
-        (isCurrent) =>
-          noAura && !aura
-            ? `<button class="small" data-action="no-aura-undo" ${busy}>Undo "no aura"</button>`
-            : auraDone
-              ? `<button class="small" data-action="step-edit" data-step="aura" ${busy}>Change</button>`
-              : `<button class="${isCurrent ? "primary" : ""}" data-action="aura-ended" ${busy}>Aura ended now</button>
+  _renderAura(values, ctx) {
+    const busy = this._disabled();
+    const aura = parseTime(ctx.entry?.aura_end);
+    const auraFromSummary = !ctx.finish && !ctx.entry && /Aura ended/.test(ctx.summary || "");
+    const noAura = values.aura_side === "none";
+    const done = Boolean(aura) || noAura || auraFromSummary;
+    return this._stepBox("aura-box", "aura", {
+      title: "Aura ended",
+      done,
+      status: aura ? `At ${fmtTime(this._hass, aura)}` : noAura ? "No aura this time" : done ? "Recorded" : "Not yet",
+      help: done ? "" : AURA_HELP,
+      buttons:
+        noAura && !aura
+          ? `<button class="small" data-action="no-aura-undo" ${busy}>Undo "no aura"</button>`
+          : done
+            ? `<button class="small" data-action="step-edit" data-step="aura" ${busy}>Change</button>`
+            : `<button data-action="aura-ended" ${busy}>Aura ended now</button>
     <button class="small" data-action="step-edit" data-step="aura" ${busy}>Earlier…</button>
     ${this._field("aura_side") ? `<button class="small quiet" data-action="no-aura" ${busy}>No aura</button>` : ""}`,
-        auraDone ? "" : AURA_HELP,
-      ),
-    );
-    if (endField) {
+    });
+  }
+
+  /** Headache eased (when the person's fields include an end time), and Conclude migraine log. */
+  _renderEnding(ended, ctx) {
+    const busy = this._disabled();
+    const boxes = [];
+    if (this._field("end_time")) {
       const source = EASED_SOURCES[easedSource(ctx.entry)] || "";
-      items.push(
-        step(
-          "end",
-          n++,
-          `Headache eased <span class="hint">(optional)</span>`,
-          endDone,
-          endDone ? [`At ${fmtTime(hass, ended)}`, source].filter(Boolean).join(" · ") : "Not yet",
-          (isCurrent) =>
-            endDone
-              ? `<button class="small" data-action="step-edit" data-step="end" ${busy}>Change</button>`
-              : `<button class="${isCurrent ? "primary" : ""}" data-action="eased-now" ${busy}>Now</button>
+      boxes.push(
+        this._stepBox("eased-box", "end", {
+          title: `Headache eased <span class="hint">(optional)</span>`,
+          done: Boolean(ended),
+          status: ended ? [`At ${fmtTime(this._hass, ended)}`, source].filter(Boolean).join(" · ") : "Not yet",
+          help: ended ? "" : EASED_HELP,
+          buttons: ended
+            ? `<button class="small" data-action="step-edit" data-step="end" ${busy}>Change</button>`
+            : `<button data-action="eased-now" ${busy}>Now</button>
     <button class="small" data-action="step-edit" data-step="end" ${busy}>Earlier…</button>
     ${this._has("conclude") ? `<button class="small" data-action="eased-slept" ${busy}>Slept it off</button>` : ""}`,
-          endDone ? "" : EASED_HELP,
-        ),
+        }),
       );
     }
     // conclude acts on the person's log in progress, so
     // an older one (picked in History) is left to Headache eased.
     const canConclude = !ctx.finish || (this._has("conclude") && this._isCurrent(ctx.id));
-    items.push(
-      step(
-        "save",
-        n,
-        "Conclude migraine log",
-        false,
-        canConclude
-          ? "Ends the log, whether or not the headache has eased. Done for now keeps it in progress: every change is already kept."
-          : "Every change is already kept. Done for now goes back; the log stays in progress until the headache has eased.",
-        (isCurrent) => {
-          const later = ctx.finish ? "finish-done" : "save-later";
-          // When Conclude is the highlighted step, Done for now is an
-          // ordinary button so Conclude stands out; otherwise it has the
-          // green outline. Same size either way.
-          const laterClass = isCurrent && canConclude ? "" : "later";
-          return `${canConclude ? `<button class="${isCurrent ? "primary" : ""}" data-action="conclude" ${busy}>Conclude migraine log</button>` : ""}
-    <button class="${laterClass}" data-action="${later}" ${busy}>Done for now</button>
-    ${ctx.finish ? "" : `<button class="danger" data-action="ask-discard" ${busy}>Discard</button>`}`;
-        },
-      ),
+    boxes.push(
+      this._stepBox("conclude-box", "", {
+        title: "Conclude migraine log",
+        done: false,
+        status: !canConclude
+          ? "This log stays in progress until the headache has eased."
+          : `Ends the log, whether or not the headache has eased.${
+            this._has("conclude") ? ` If you don't, it's concluded by itself ${UNFINISHED_HOURS} hours after the start.` : ""
+          }`,
+        buttons: canConclude ? `<button data-action="conclude" ${busy}>Conclude migraine log</button>` : "",
+      }),
     );
-    return `<h3 id="steps-h">Next steps</h3><ol class="steps" id="steps" aria-labelledby="steps-h">${items.join("")}</ol>`;
+    return boxes.join("");
   }
 
   /* --- History -------------------------------------------------------- */
@@ -2935,12 +3100,10 @@ class MigraineBarometerCard extends HTMLElement {
     h.stale = false;
     try {
       const data = { people: [this._entityId] };
-      if (this._api === true) {
-        data.status = "saved";
-        data.limit = PICKER_COUNT;
-      }
+      if (this._api === true) data.limit = PICKER_COUNT;
       const response = await this._call("list_entries", data, { response: true, target: false });
-      const entries = (response?.entries || []).filter((e) => e.status === "saved").reverse();
+      // The open one too: a wrong dose in it can be fixed here.
+      const entries = (response?.entries || []).filter((e) => e.status === "saved" || (e.status === "open" && this._api === true)).reverse();
       h.entries = entries.slice(0, PICKER_COUNT);
       h.loaded = true;
       const stillThere = h.entries.some((e) => e.entry_id === h.picked);
@@ -3051,7 +3214,7 @@ class MigraineBarometerCard extends HTMLElement {
     // Edit a past attack
     let edit;
     if (!h.entries.length) {
-      edit = `<p>No saved attacks yet.</p>`;
+      edit = `<p>No attacks logged yet.</p>`;
     } else {
       const picked = this._pickedSummary();
       const full = h.full;
@@ -3106,10 +3269,12 @@ class MigraineBarometerCard extends HTMLElement {
     <p class="muted">Conditions ${esc(picked.conditions)}</p>
     ${this._renderCheckIns(full)}
     ${
-      full && !this._isConcluded(full) && this._field("end_time")
+      full && !this._isConcluded(full) && (this._has("conclude") || this._field("end_time"))
         ? `<p><span class="badge">In progress</span> ${esc(this._openLogText())}</p>
-    <button class="primary" data-action="finish" data-entry="${esc(picked.entry_id)}" ${this._disabled()}>Continue this log: Next steps</button>`
-        : ""
+    <button class="primary" data-action="finish" data-entry="${esc(picked.entry_id)}" ${this._disabled()}>Continue this log</button>`
+        : picked.entry_id === h.entries[0].entry_id && this._canReopen(picked)
+          ? this._reopenHtml(picked)
+          : ""
     }</div>`
       : ""
   }
@@ -3246,10 +3411,11 @@ class MigraineBarometerCard extends HTMLElement {
    * or if one is in progress, ask first: the same one, or a new one.
    */
   _askStartNew() {
-    const old = this._unfinishedNow;
+    const { id, onset } = this._isOpen ? this._ctx() : {};
+    const old = id ? { entry_id: id, onset: onset?.toISOString() } : this._unfinishedNow;
     const current = this._api === true ? this._person?.current_entry_id : null;
     if (old || (current && this._checkedCurrent !== current)) this._ask(this._startQuestion(old || { entry_id: current }));
-    else this._run(() => this._startWork());
+    else this._run(() => this._startWork(), STARTED);
   }
 
   _startQuestion(old) {
@@ -3258,17 +3424,27 @@ class MigraineBarometerCard extends HTMLElement {
       title: "Is this a new migraine?",
       text: `${when ? `The log that ${when} is still in progress` : "A log is still in progress"}. New migraine concludes it, keeps it in History, and starts a new log.`,
       cancel: "Cancel",
-      alt: { label: "Same migraine", run: () => this._live._openFinish(old.entry_id, old.onset ? old : null) },
+      alt: { label: "Same migraine", run: () => this._live._sameMigraine(old) },
       confirm: "New migraine",
       confirmClass: "primary",
-      run: () => this._live._run(() => this._live._startWork(old.entry_id)),
+      run: () => {
+        const card = this._live;
+        card._anchor = null; // the new log's screen has this button too: its message goes at the top
+        card._run(() => card._live._startWork(old.entry_id), STARTED);
+      },
     };
+  }
+
+  /** Same migraine: its attack screen, if it isn't here already. */
+  _sameMigraine(old) {
+    if (this._isOpen || this._finish?.id === old.entry_id) return;
+    this._openFinish(old.entry_id, old.fields ? old : null);
   }
 
   /**
    * Start a new log. seen: the one in progress the person was asked about,
-   * which start concludes in the same step (integration 0.2 on). An older
-   * one needs it done first. A log that turns out to be in progress after
+   * which start concludes in the same step (integration 0.2 on; an open one,
+   * 0.3 on, the version with reopen). An older one needs it done first. A log that turns out to be in progress after
    * all is asked about, never concluded unseen.
    */
   async _startWork(seen = "") {
@@ -3279,7 +3455,8 @@ class MigraineBarometerCard extends HTMLElement {
       if (id) throw asking(card._startQuestion((await card._fetchEntry(id)) || { entry_id: id }));
     };
     let concluded = false;
-    if (seen && !this._person?.one_at_a_time && this._has("conclude")) {
+    const inOneStep = this._person?.one_at_a_time && (!this._isOpen || this._has("reopen"));
+    if (seen && !inOneStep && this._has("conclude")) {
       try {
         await this._call("conclude");
         concluded = true;
@@ -3329,7 +3506,7 @@ class MigraineBarometerCard extends HTMLElement {
     }
   }
 
-  /** Save one field of the open attack ("o") or Finish screen ("f"), or put it in History's draft ("h"). */
+  /** Save one field of the attack screen ("o" stored as open, "f" as saved), or put it in History's draft ("h"). */
   _setField(scope, key, value) {
     const plain = (v) => (isEmpty(v) ? null : v);
     if (scope === "h") {
@@ -3350,6 +3527,7 @@ class MigraineBarometerCard extends HTMLElement {
     const entryId = finish ? this._finish.id : this._lastOpenId;
     show(entry, value); // straight away; the entry is fetched again after
     const id = `${scope}-${key}`;
+    this._anchor = `#${CSS.escape(id)}, #${CSS.escape(id)}-0`; // the question itself: Clear, say, goes away
     const typed = this._typing[id];
     // Typed text goes to the attack it was typed for, by ID.
     const list = this._api === true && this._field(key)?.kind === "multiselect";
@@ -3386,7 +3564,7 @@ class MigraineBarometerCard extends HTMLElement {
         throw err;
       }
       this._typedSaved(id, typed, value);
-    }, key === "notes" ? "Notes saved." : null);
+    }, SAVED, { inline: true });
   }
 
   /** A box's text was saved. Anything typed since then stays. */
@@ -3636,9 +3814,10 @@ class MigraineBarometerCard extends HTMLElement {
       this._dropMessage();
       this._anchor = focusSelector(target);
       if (action === "export") this._anchor = "#export";
-      // A step's buttons change once it's done (Headache eased Now becomes
-      // Change), so its message goes under the whole Next steps list.
-      if (action.startsWith("step-") || STEP_ACTIONS.has(action)) this._anchor = "#steps";
+      // A box's buttons change once it's done (Headache eased Now becomes
+      // Change), so its message goes under the whole box.
+      const box = action.startsWith("step-") ? STEP_BOX[target.dataset.step || this._stepEdit] : BOX_OF[action];
+      if (box) this._anchor = box;
     }
     switch (action) {
       case "start":
@@ -3650,6 +3829,7 @@ class MigraineBarometerCard extends HTMLElement {
         this._unsure.find((save) => save.id === target.dataset.id)?.answer?.(action === "unsure-again");
         break;
       case "history":
+        if (this._view === "finish") this._finish = null; // Back shows it again (see _showCurrent)
         this._view = "history";
         this._signature = "";
         this._update();
@@ -3659,22 +3839,18 @@ class MigraineBarometerCard extends HTMLElement {
       case "back":
         this._leaveHistory();
         break;
-      case "save":
-      case "save-later":
-        // Done for now on the open attack: it's saved, and stays in progress.
-        this._run(() => this._call("save"), this._has("conclude") || !this._ctx().ended ? CONTINUE_LATER : "Migraine log concluded.");
-        break;
       case "conclude":
         this._conclude();
         break;
-      case "ask-discard":
-        this._ask({
-          title: "Discard this attack?",
-          text: "It will be deleted, with its medications and notes. This can't be undone.",
-          confirm: "Discard",
-          run: () => this._run(() => this._call("discard"), "Attack discarded."),
-        });
+      case "ask-delete-log":
+        this._askDeleteLog();
         break;
+      case "reopen": {
+        const id = target.dataset.entry;
+        if (this._view === "history") this._leaveHistory(() => this._reopen(id));
+        else this._reopen(id);
+        break;
+      }
       case "medication":
         this._logMedication();
         break;
@@ -3682,34 +3858,34 @@ class MigraineBarometerCard extends HTMLElement {
         const now = new Date().toISOString();
         this._run(
           () => (this._view === "finish" ? this._editFinish({ aura_end: now }) : this._call("aura_ended")),
-          "Aura end recorded.",
+          `${SAVED}. Aura ended.`,
         );
         break;
       }
       case "eased-now":
-        this._run(() => this._setEased(new Date(), "now"), "Recorded: headache eased.");
+        this._run(() => this._setEased(new Date(), "now"), `${SAVED}. Headache eased.`);
         break;
       case "eased-slept":
-        this._run(() => this._setEased(new Date(), "slept_off"), "Recorded: slept it off.");
+        this._run(() => this._setEased(new Date(), "slept_off"), `${SAVED}. Slept it off.`);
         break;
       case "no-aura":
         this._run(
           () => (this._view === "finish" ? this._editFinish({ aura_side: "none" }) : this._call("update", { aura_side: "none" })),
-          "No aura recorded.",
+          `${SAVED}. No aura this time.`,
         );
         break;
       case "no-aura-undo":
         this._run(
           () => this._call("edit_entry", { entry_id: this._ctx().id, clear: ["aura_side"] }),
-          "Aura step reopened.",
+          `${SAVED}. "No aura" undone.`,
         );
         break;
       case "finish": {
         const id = target.dataset.entry;
         if (!id) break;
-        const known = [this._unfinished, this._history.full].find((e) => e?.entry_id === id) || null;
-        if (this._view === "history") this._leaveHistory(() => this._openFinish(id, known));
-        else this._openFinish(id, known);
+        // The one in progress is the main screen; an older one opens from here.
+        const current = this._isOpen ? this._lastOpenId : this._unfinishedNow?.entry_id;
+        this._leaveHistory(id === current ? null : () => this._openFinish(id, this._history.full));
         break;
       }
       case "check-in-send":
@@ -3730,8 +3906,6 @@ class MigraineBarometerCard extends HTMLElement {
         break;
       case "finish-done":
         this._closeFinish();
-        this._say(CONTINUE_LATER, false, null);
-        this._render();
         break;
       case "ask-start-new":
         this._askStartNew();
@@ -3740,7 +3914,7 @@ class MigraineBarometerCard extends HTMLElement {
         const which = target.dataset.step;
         const tz = timeZoneOf(this._hass);
         const ctx = this._ctx();
-        const stored = which === "aura" ? parseTime(ctx.entry?.aura_end) : ctx.ended;
+        const stored = which === "onset" ? ctx.onset : which === "aura" ? parseTime(ctx.entry?.aura_end) : ctx.ended;
         this._stepEdit = which;
         this._stepValue = toInput(stored || new Date(), tz);
         this._render();
@@ -3760,7 +3934,7 @@ class MigraineBarometerCard extends HTMLElement {
         this._run(async () => {
           await this._call("edit_entry", { entry_id: this._ctx().id, clear: [key] });
           this._live._stepEdit = null;
-        }, which === "aura" ? "Aura end cleared." : "Headache eased time cleared.");
+        }, `${SAVED}. ${which === "aura" ? "Aura end" : "Headache eased time"} cleared.`);
         break;
       }
       case "clear-field": {
@@ -3863,12 +4037,13 @@ class MigraineBarometerCard extends HTMLElement {
     this._run(
       async () => {
         const time = when.toISOString();
-        if (which === "end") await this._setEased(when, "earlier");
+        if (which === "onset") await this._call("edit_entry", { entry_id: this._ctx().id, onset: time });
+        else if (which === "end") await this._setEased(when, "earlier");
         else if (this._view === "finish") await this._editFinish({ aura_end: time });
         else await this._call("aura_ended", { time });
         this._live._stepEdit = null;
       },
-      which === "aura" ? "Aura end recorded." : "Recorded: headache eased.",
+      `${SAVED}. ${{ onset: "Start time changed.", aura: "Aura ended.", end: "Headache eased." }[which]}`,
     );
   }
 
@@ -3910,10 +4085,10 @@ class MigraineBarometerCard extends HTMLElement {
         throw new Error(`${name} logged, but it wasn't added to the list: ${errorText(err)}`);
       }
     }, remember
-      ? `${name} logged and added to the list.`
+      ? `${SAVED}. ${name} logged and added to the list.`
       : comma && this._med.remember && choice === OTHER
-        ? `${name} logged. Names with a comma can't be added to the list.`
-        : `${name} logged.`);
+        ? `${SAVED}. ${name} logged. Names with a comma can't be added to the list.`
+        : `${SAVED}. ${name} logged.`);
   }
 
   _saveChanges() {
@@ -3953,7 +4128,7 @@ class MigraineBarometerCard extends HTMLElement {
       }
       await card._loadHistory();
       now.base = now.full; // edits made meanwhile start from what was just saved
-    }, "Changes saved.");
+    }, `${SAVED}. Your changes are in the log.`);
   }
 
   _addPast() {
@@ -3973,7 +4148,7 @@ class MigraineBarometerCard extends HTMLElement {
       h.userPicked = Boolean(h.picked);
       h.draft = { fields: {} };
       await card._loadHistory();
-    }, "Past attack added. It's picked above, so you can add its details.");
+    }, `${SAVED}. Past attack added. It's picked above, so you can add its details.`);
   }
 }
 

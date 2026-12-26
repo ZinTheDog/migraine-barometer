@@ -405,22 +405,23 @@ function stepsCard(fields, openEntry, attrs = {}) {
   });
 }
 
-test("the Headache eased step shows for everyone when end_time is in core", () => {
-  const html = stepsCard(FIELDS_026, { fields: {} })._renderSteps({}, null);
-  assert.ok(html.includes('data-action="eased-now"'));
-  assert.ok(html.includes("Headache eased"));
-  assert.ok(html.includes("(optional)"));
-  assert.ok(html.includes("Aura ended now"));
-  assert.ok(html.includes("No aura"));
-  // Aura is the current step until it's done.
-  assert.match(html, /class="step\s+current"[^>]*>[\s\S]*?Aura ended/);
+test("Headache eased shows for everyone when end_time is in core, and Aura ended until it's done", () => {
+  const steps = stepsCard(FIELDS_026, { fields: {} });
+  const ending = steps._renderEnding(null, steps._ctx());
+  assert.ok(ending.includes('data-action="eased-now"'));
+  assert.ok(ending.includes("Headache eased"));
+  assert.ok(ending.includes("(optional)"));
+  const aura = steps._renderAura({}, steps._ctx());
+  assert.ok(aura.includes("Aura ended now"));
+  assert.ok(aura.includes("No aura"));
+  const done = stepsCard(FIELDS_026, { fields: {}, aura_end: "2026-12-10T09:40:00+00:00" });
+  const html = done._renderAura({}, done._ctx());
+  assert.match(html, /class="step done"/);
+  assert.ok(!html.includes("Aura ended now"));
 });
 
-test("after the aura, Headache eased becomes the current step", () => {
-  const card = stepsCard(FIELDS_026, { fields: {}, aura_end: "2026-12-10T09:40:00+00:00" });
-  const html = card._renderSteps({}, null);
-  assert.match(html, /class="step done\s*"/);
-  assert.match(html, /class="step\s+current"[^>]*>[\s\S]*?Headache eased/);
+test("nothing on the attack screen is numbered or marked as the current step", () => {
+  for (const word of ["current step", 'aria-current', "step.current", "isCurrent)", "<ol", "Next steps"]) assert.ok(!SOURCE.includes(word), word);
 });
 
 test("the end time isn't folded into a section called core", () => {
@@ -481,10 +482,10 @@ function messageCard() {
 test("a message remembers the control it belongs to", () => {
   const { fake } = messageCard();
   fake._anchor = '[data-action="medication"]';
-  proto._say.call(fake, "Fakeprofen logged.");
+  proto._say.call(fake, "✓ Saved. Fakeprofen logged.");
   assert.deepEqual(
     { text: fake._message.text, error: fake._message.error, anchor: fake._message.anchor },
-    { text: "Fakeprofen logged.", error: false, anchor: '[data-action="medication"]' },
+    { text: "✓ Saved. Fakeprofen logged.", error: false, anchor: '[data-action="medication"]' },
   );
   proto._say.call(fake, null);
   assert.equal(fake._message, null);
@@ -735,20 +736,20 @@ function clickCard() {
   return { fake, runs, click };
 }
 
-test("Aura ended, Headache eased, No aura and Conclude put their message under Next steps", () => {
+const BOXES = { "aura-ended": "#aura-box", "no-aura": "#aura-box", "no-aura-undo": "#aura-box", "eased-now": "#eased-box", "eased-slept": "#eased-box", conclude: "#conclude-box" };
+
+test("Aura ended, Headache eased, No aura and Conclude put their message under their own box", () => {
   for (const action of ["aura-ended", "eased-now", "eased-slept", "no-aura", "no-aura-undo", "conclude"]) {
     const { runs, click } = clickCard();
     click(action);
-    assert.equal(runs[0].anchor, "#steps", action);
+    assert.equal(runs[0].anchor, BOXES[action], action);
+    assert.ok(SOURCE.includes(`"${BOXES[action].slice(1)}"`), "there is such a box");
   }
-  const { runs, click } = clickCard();
-  click("eased-now");
-  assert.equal(runs[0].success, "Recorded: headache eased.");
 });
 
 test("a success message off screen is brought into view too, after layout", () => {
   const { fake } = messageCard();
-  proto._say.call(fake, "Attack over recorded.", false, "#steps");
+  proto._say.call(fake, "✓ Saved. Headache eased.", false, "#eased-box");
   assert.equal(fake._message.reveal, true);
   assert.equal(fake._message.focus, null);
   globalThis.innerHeight = 812;
@@ -757,24 +758,24 @@ test("a success message off screen is brought into view too, after layout", () =
   assert.deepEqual(a.log, ["scroll message center"]);
 });
 
-/* --- Every Next steps action confirms ------------------------------ */
+/* --- Every action on the attack confirms ------------------------------ */
 
-test("every Next steps action that changes the attack gives a message", () => {
+test("every action that changes the attack says it's saved", () => {
   const expected = {
-    "aura-ended": "Aura end recorded.",
-    "eased-now": "Recorded: headache eased.",
-    "eased-slept": "Recorded: slept it off.",
-    conclude: "Migraine log concluded.",
-    "no-aura": "No aura recorded.",
-    "no-aura-undo": "Aura step reopened.",
+    "aura-ended": "✓ Saved. Aura ended.",
+    "eased-now": "✓ Saved. Headache eased.",
+    "eased-slept": "✓ Saved. Slept it off.",
+    conclude: "✓ Saved. Migraine log concluded.",
+    "no-aura": "✓ Saved. No aura this time.",
+    "no-aura-undo": '✓ Saved. "No aura" undone.',
   };
   for (const [action, text] of Object.entries(expected)) {
     const { runs, click } = clickCard();
     click(action);
     assert.equal(runs[0].success, text, action);
-    assert.equal(runs[0].anchor, "#steps", action);
+    assert.equal(runs[0].anchor, BOXES[action], action);
   }
-  for (const [step, text] of [["aura", "Aura end cleared."], ["end", "Headache eased time cleared."]]) {
+  for (const [step, text] of [["aura", "✓ Saved. Aura end cleared."], ["end", "✓ Saved. Headache eased time cleared."]]) {
     const runs = [];
     const fake = Object.assign(Object.create(proto), {
       _busy: false,
@@ -786,7 +787,7 @@ test("every Next steps action that changes the attack gives a message", () => {
     proto._onClick.call(fake, {
       target: { closest: () => ({ disabled: false, getAttribute: () => null, dataset: { action: "step-clear", step }, id: "" }) },
     });
-    assert.deepEqual(runs, [{ success: text, anchor: "#steps" }]);
+    assert.deepEqual(runs, [{ success: text, anchor: step === "aura" ? "#aura-box" : "#eased-box" }]);
   }
 });
 
@@ -829,25 +830,27 @@ function idleCard(unfinished, { open = false } = {}) {
   });
 }
 
-test("a saved attack with no end time, under 72 hours old, turns the big button amber", () => {
-  const html = proto._renderIdle.call(idleCard(savedEntry(5)));
-  assert.match(html, /class="start progress" data-action="finish" data-entry="s1"/);
-  assert.ok(html.includes("Migraine in progress"));
-  assert.ok(html.includes("Tap to add more information"));
-  assert.match(html, /Started /);
-  assert.ok(html.includes('data-action="ask-start-new"'));
-  assert.ok(!html.includes("I'm having a migraine"));
+/** Whether the main view goes to this saved attack's screen by itself. */
+function showsAttack(fake) {
+  Object.assign(fake, { _view: "main", _typing: {}, _typedFrom: {}, _loadFinish() {} });
+  proto._showCurrent.call(fake);
+  return fake._view === "finish" && fake._finish.id === "s1";
+}
+
+test("a saved attack in progress goes straight to its attack screen, with no screen in between", () => {
+  assert.equal(showsAttack(idleCard(savedEntry(5))), true);
+  assert.ok(!SOURCE.includes("Tap to add more information"));
+  assert.ok(!SOURCE.includes("start progress"));
 });
 
 test("after 72 hours, or once it has an end time, the main screen is back to normal", () => {
   for (const entry of [savedEntry(73), savedEntry(5, { end_time: new Date().toISOString() })]) {
-    const html = proto._renderIdle.call(idleCard(entry));
-    assert.ok(html.includes("I'm having a migraine"));
-    assert.ok(!html.includes("Migraine in progress"));
+    assert.equal(showsAttack(idleCard(entry)), false);
+    assert.ok(proto._renderIdle.call(idleCard(entry)).includes("I'm having a migraine"));
   }
 });
 
-test("an open attack still takes over: no amber button while one is open", () => {
+test("an open attack still takes over: the saved one doesn't count while one is open", () => {
   assert.equal(Object.getOwnPropertyDescriptor(proto, "_unfinishedNow").get.call(idleCard(savedEntry(5), { open: true })), null);
 });
 
@@ -894,17 +897,21 @@ async function clickOn(fake, dataset) {
   await new Promise((r) => setTimeout(r, 0));
 }
 
-test("the Finish screen shows the attack screen with Next steps, ending in Done", () => {
+test("a saved attack in progress has the whole attack screen, and nowhere to go back to", () => {
   const { fake } = finishCard();
   const html = proto._renderFinish.call(fake);
-  assert.ok(html.includes('id="steps"'));
   assert.ok(html.includes('data-action="eased-now"'));
   assert.ok(html.includes("Aura ended now"));
-  assert.ok(html.includes('data-action="finish-done"'));
-  assert.ok(!html.includes('data-action="ask-discard"'));
-  assert.ok(html.includes(">In progress</span>"));
   assert.ok(html.includes("Took medication"));
   assert.ok(html.includes('id="f-notes"'));
+  assert.ok(html.includes("Everything saves as you go. You can close this any time"));
+  assert.ok(!html.includes('data-action="finish-done"'));
+  // An older one, opened from History, goes back there.
+  fake._finish.from = "history";
+  const older = proto._renderFinish.call(fake);
+  assert.ok(older.includes('data-action="finish-done"'));
+  assert.ok(older.includes(">In progress</span>"));
+  assert.ok(!older.includes('data-action="ask-start-new"'));
 });
 
 test("Next steps on a saved attack change it with edit_entry", async () => {
@@ -1036,19 +1043,17 @@ test("after a dose, the picker and Taken at are ready for the next one", async (
   assert.deepEqual(fake._med, { choice: "", other: "", time: null, follow: true, remember: true });
 });
 
-test("the last step is Conclude migraine log, with Done for now beside it; no bare Save", () => {
-  const open = stepsCard(FIELDS_026, { fields: {} })._renderSteps({}, null);
+test("the ending is Conclude migraine log; no Done for now and no bare Save", () => {
+  const steps = stepsCard(FIELDS_026, { fields: {} });
+  const open = steps._renderEnding(null, steps._ctx());
   assert.ok(open.includes('data-action="conclude"'));
   assert.ok(open.includes(">Conclude migraine log</button>"));
-  assert.ok(open.includes('data-action="save-later"'));
-  assert.ok(open.includes(">Done for now</button>"));
   assert.ok(!/>Save<\/button>/.test(open));
   assert.ok(!/Finish attack|Attack over/.test(open));
-  // Without the conclude action a saved attack can't be concluded: Done for now only.
+  for (const gone of ["Done for now", "save-later", "--mb-later"]) assert.ok(!SOURCE.includes(gone), gone);
+  // Without the conclude action a saved attack can't be concluded.
   const { fake } = finishCard();
-  const html = proto._renderFinish.call(fake);
-  assert.ok(!html.includes('data-action="conclude"'));
-  assert.ok(html.includes('data-action="finish-done" >Done for now</button>'));
+  assert.ok(!proto._renderFinish.call(fake).includes('data-action="conclude"'));
 });
 
 test("once the headache has eased, the heading says to conclude the log when ready", () => {
@@ -1067,11 +1072,10 @@ function with030(fake) {
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-test("with Conclude, the amber button stays until the log is concluded, not until the headache eases", () => {
+test("with Conclude, the attack screen stays until the log is concluded, not until the headache eases", () => {
   const eased = savedEntry(5, { end_time: new Date().toISOString() });
-  assert.ok(proto._renderIdle.call(with030(idleCard(eased))).includes("Migraine in progress"));
-  const concluded = { ...eased, concluded_at: new Date().toISOString() };
-  assert.ok(!proto._renderIdle.call(with030(idleCard(concluded))).includes("Migraine in progress"));
+  assert.equal(showsAttack(with030(idleCard(eased))), true);
+  assert.equal(showsAttack(with030(idleCard({ ...eased, concluded_at: new Date().toISOString() }))), false);
 });
 
 test("Conclude migraine log on a saved attack calls conclude, then goes back", async () => {
@@ -1197,13 +1201,15 @@ test("a check-in moved to the end of quiet hours says when it's coming", () => {
   at.setHours(7, 0, 0, 0);
   const { fake } = checkInCard(null);
   Object.assign(fake._person, { quiet_end: "07:00", next_check_in: { kind: "after_dose", due_at: at.toISOString() } });
-  const html = proto._renderCheckInArea.call(fake);
+  const ctx = proto._ctx.call(fake);
+  const html = proto._renderCheckInNow.call(fake, ctx);
+  assert.equal(proto._renderCheckInArea.call(fake), "", "nothing at the top until it's due");
   assert.match(html, /Next check-in [^<]+ \(after quiet hours\)/);
   assert.ok(!html.includes("check-in-send"));
   // Any other time: just when.
   at.setHours(9, 30);
   fake._person.next_check_in.due_at = at.toISOString();
-  assert.doesNotMatch(proto._renderCheckInArea.call(fake), /quiet hours/);
+  assert.doesNotMatch(proto._renderCheckInNow.call(fake, ctx), /quiet hours/);
 });
 
 test("conclude and add_dose are only offered for the person's current log", async () => {
@@ -1240,8 +1246,9 @@ test("Check in now shows on the in-progress screen and opens a manual check-in",
   const { fake } = checkInCard(null);
   assert.ok(proto._renderFinish.call(fake).includes('data-action="check-in-manual"'));
   fake._checkInManual = true;
-  const html = proto._renderCheckInArea.call(fake);
-  assert.ok(html.includes('data-action="check-in-cancel"'));
+  const html = proto._renderFinish.call(fake);
+  assert.ok(html.indexOf('data-action="check-in-cancel"') > html.indexOf("How it's going"), "right where it was asked for");
+  assert.equal(proto._renderCheckInArea.call(fake), "");
 });
 
 test("past check-ins read as a short timeline, including the next-day answer", () => {
@@ -1400,7 +1407,7 @@ test("History's end-time label says Headache eased", () => {
   assert.ok(!SOURCE.includes("Attack ended"));
 });
 
-/* --- Success outline, green Done for now --------------------------- */
+/* --- Success outline ------------------------------------------------ */
 
 function rule(selector) {
   const start = SOURCE.indexOf(`\n${selector} {`);
@@ -1408,14 +1415,12 @@ function rule(selector) {
   return SOURCE.slice(start, SOURCE.indexOf("}", start));
 }
 
-test("a success has the same amber outline as the current Next steps window", () => {
-  const step = rule(".step.current");
+test("a success has an amber outline, the boxes' round corners, and none beside a question's name", () => {
   const message = rule(".message");
-  // The same amber, darker in light mode.
-  assert.match(step, /border: 2px solid var\(--mb-mark\)/);
   assert.match(message, /border: 2px solid var\(--mb-mark\)/);
   assert.match(SOURCE, /\.step \{[^}]*border-radius: var\(--mb-radius\)/);
   assert.match(message, /border-radius: var\(--mb-radius\)/);
+  assert.match(rule(".message.saved"), /border: 0;/);
 });
 
 test("an error differs from a success by more than colour", () => {
@@ -1426,26 +1431,8 @@ test("an error differs from a success by more than colour", () => {
   assert.match(SOURCE, /\.message\.error::before \{ content: "⚠/);
 });
 
-test("Done for now has a green outline with 3:1 contrast in light, dark and Calm", () => {
-  const green = SOURCE.match(/--mb-later: (#[0-9A-Fa-f]{6});/)[1];
-  for (const card of ["#ffffff", "#1c1c1c", "#1F3A5F"]) assert.ok(contrast(green, card) >= 3, `${green} on ${card}`);
-  const later = rule("button.later");
-  assert.match(later, /background: transparent/);
-  assert.match(later, /border-color: var\(--mb-later\)/);
-  assert.ok(!/border-width|padding|min-height/.test(later), "the button keeps its size");
-  assert.match(SOURCE, /<button class="\$\{laterClass\}" data-action="\$\{later\}" \$\{busy\}>Done for now<\/button>/);
-  assert.equal((SOURCE.match(/>Done for now</g) || []).length, 1, "the only Done for now button");
-  // The focus ring is the accent colour, outside the button, with a gap.
+test("the focus ring is the accent colour, outside the control, with a gap", () => {
   assert.match(SOURCE, /:focus-visible \{ outline: 3px solid var\(--mb-accent\); outline-offset: 2px; \}/);
-});
-
-/* --- Done for now steps back when Conclude is the next step ------- */
-
-test("Done for now loses its green outline only while Conclude is the highlighted step", () => {
-  assert.match(SOURCE, /const laterClass = isCurrent && canConclude \? "" : "later";/);
-  // The ordinary button and the green one have the same box: only colours differ.
-  const later = rule("button.later");
-  assert.ok(!/border-width|padding|min-height|font-size/.test(later));
 });
 
 /* --- Send and conclude from a check-in ---------------------------- */
@@ -1511,7 +1498,7 @@ test("the offer sits below Send and Cancel, as an ordinary full-width button", (
   const html = proto._renderCheckIn.call(fake, "manual");
   assert.ok(html.indexOf('data-action="check-in-cancel"') < html.indexOf('id="ci-offer"'));
   assert.match(html, /<p>Would you like to conclude this migraine log\?<\/p>\s*<button class="block" data-action="check-in-conclude" >Send and conclude<\/button>/);
-  assert.match(html, /<button class="primary" data-action="check-in-send" >Send<\/button>/);
+  assert.match(html, /<button class="go" data-action="check-in-send" >Send<\/button>/);
   assert.match(SOURCE, /button\.block \{ width: 100%; \}/);
 });
 
@@ -1540,7 +1527,7 @@ test("Send and conclude: check-in first (with note and back to normal), then con
       "refresh",
       "conclude",
     ]);
-    assert.equal(fake._message.text, "Check-in sent. Migraine log concluded.");
+    assert.equal(fake._message.text, "✓ Saved. Check-in sent and migraine log concluded.");
     assert.equal(fake._message.error, false);
     assert.equal(fake._checkIn.pain, "");
   }));
@@ -1579,9 +1566,9 @@ test("Send and conclude: a double tap sends once", () =>
   }));
 
 test("Conclude and Send and conclude share the same conclude work", () => {
-  assert.match(SOURCE, /this\._run\(\(\) => this\._concludeWork\(\), "Migraine log concluded\."\);/);
+  assert.match(SOURCE, /this\._run\(\(\) => this\._concludeWork\(\), `\$\{SAVED\}\. Migraine log concluded\.`\);/);
   assert.match(SOURCE, /await this\._checkInWork\(\);\s*try \{\s*await this\._concludeWork\(\);/);
-  assert.match(SOURCE, /this\._run\(\(\) => this\._checkInWork\(\), "Check-in sent\. Thank you\."\);/);
+  assert.match(SOURCE, /this\._run\(\(\) => this\._checkInWork\(\), `\$\{SAVED\}\. Check-in sent, thank you\.`\);/);
 });
 
 test("the offer is announced once, politely, when it appears", () => {
@@ -1845,9 +1832,28 @@ test("Undo changes appears and goes with Save changes, without a redraw", () => 
   void row;
 });
 
-test("picking an answer doesn't widen its chip: the tick's space is always kept", () => {
-  assert.match(SOURCE, /\.chip input \+ span::before \{ content: "✓ "; white-space: pre; visibility: hidden; \}/);
-  assert.match(SOURCE, /\.chip input:checked \+ span::before \{ visibility: visible; \}/);
+test("answers have no tick, so their words are centered; a picked one has a fill and an outline", () => {
+  assert.ok(!/\.chip input[^{]*::before/.test(SOURCE));
+  const checked = SOURCE.match(/\.chip input:checked \+ span \{([^}]*)\}/)[1];
+  assert.match(checked, /background: var\(--mb-accent-fill\)/);
+  assert.match(checked, /border-color: var\(--mb-text\)/);
+  assert.ok(!/border-width|padding/.test(checked), "picking one moves nothing");
+  assert.match(SOURCE, /@media \(forced-colors: active\) \{\s*\.chip input:checked \+ span/);
+});
+
+test("check-in: one even row for each question, and Send is a green outline, not an answer's fill", () => {
+  const fake = Object.assign(Object.create(proto), {
+    _busy: false,
+    _checkIn: { pain: "", function: "", back: "", note: "" },
+    _concludeOffer: () => false,
+    _disabled: () => "",
+  });
+  const html = proto._renderCheckIn.call(fake, "next_day");
+  assert.deepEqual([...html.matchAll(/class="even (\w*)" style="--n: (\d)"/g)].map((m) => [m[1], m[2]]), [["", "4"], ["three", "3"], ["three", "3"]]);
+  assert.match(html, /<button class="go" data-action="check-in-send" disabled>Send</);
+  const go = SOURCE.match(/button\.go \{([^}]*)\}/)[1];
+  assert.match(go, /background: transparent; border-color: var\(--mb-go\)/);
+  assert.ok(!/border-width|padding|min-height/.test(go), "the button keeps its size");
 });
 
 test("US spelling in everything visible", () => {
@@ -1953,11 +1959,10 @@ test("NOT_RUNNING says Connecting, not 'Can't find'; a person missing a minute w
   assert.match(root.parts.stack.innerHTML, /Connecting to Migraine Barometer…/);
 });
 
-test("with conclude, the main screen says the log isn't concluded yet", () => {
-  const fake = Object.assign(idleCard(savedEntry(5)), { _has: (svc) => svc === "conclude" });
-  assert.match(proto._renderIdle.call(fake), /saved, but the log isn't concluded yet/);
-  const old = Object.assign(idleCard(savedEntry(5)), { _has: () => false });
-  assert.match(proto._renderIdle.call(old), /saved, but not closed out yet: it has no end time/);
+test("an older log opened from History says why it's in progress", () => {
+  const text = (has) => proto._openLogText.call({ _has: has });
+  assert.equal(text(() => true), "The log isn't concluded yet.");
+  assert.equal(text(() => false), "It has no end time yet.");
 });
 
 test("a picked chip keeps its font weight, so its width doesn't change", () => {
@@ -2048,7 +2053,7 @@ test("A still open behind a concluded B: on load, A is the log in progress and s
     assert.ok(!asked.includes("list_entries"), "no newest-saved lookup");
     assert.equal(fake._unfinished.entry_id, "A");
     assert.equal(proto.__lookupGetter__("_waitingForCurrent").call(fake), false);
-    assert.match(proto._renderIdle.call(fake), /Migraine in progress/);
+    assert.equal(fake._unfinishedNow.entry_id, "A");
     assert.equal(t.pending.length, 0, "nothing to retry");
   } finally {
     t.restore();
@@ -2206,7 +2211,7 @@ test("a slider isn't inside a label, so a tap on its name or on Not set can't se
       assert.ok(!/<label/.test(html), `${key} ${value}: no label to pass the tap on`);
       // Screen readers still get the name, from the words on screen.
       const name = html.match(/type="range" aria-labelledby="([^"]+)"/)[1];
-      assert.match(html, new RegExp(`<span id="${name}">[^<]+</span>`));
+      assert.match(html, new RegExp(`<span class="q" id="${name}">[^<]+</span>`));
       assert.match(html, value === null ? /aria-valuetext="Not set"/ : new RegExp(`aria-valuetext="${value} out of 10"`));
     }
   }
@@ -2322,8 +2327,9 @@ test("a note being typed survives the card being built again, and is saved to it
   assert.deepEqual([...b._openSections], ["sec-basics"]);
   assert.deepEqual(server.calls, [["edit_entry", { entry_id: "o1", notes: "half a note" }]]);
   assert.deepEqual(b._typing, {}, "saved, so nothing is left over");
-  assert.equal(b._message.text, "Notes saved.");
-  assert.equal(b._message.anchor, "#o-notes", "by the box, not at the top");
+  assert.equal(b._message.text, "✓ Saved");
+  assert.equal(b._message.anchor, "#o-notes, #o-notes-0", "by the box, not at the top");
+  assert.equal(b._message.inline, true);
   assert.equal(b._message.reveal, false, "and the page doesn't move to it");
   // The old card has nothing to bring back.
   assert.deepEqual(a._typing, {});
@@ -2649,7 +2655,7 @@ async function clocked(fn) {
 /** A pretend integration that keeps a log the way the real one does. */
 // ids 2: as b18; true: as b17; false: as b16 and before. one: one migraine in progress per person, as b19.
 function logServer({ ids = 2, one = ids === 2, person = ALEX32 } = {}) {
-  const s = { person, entries: [], meds: ["Fakeprofen"], applied: [], sent: [], down: false, stalled: false, cut: null, cards: [], next: 1, rev: 1, ids, known: new Map() };
+  const s = { person, entries: [], meds: ["Fakeprofen"], applied: [], sent: [], down: false, stalled: false, cut: null, cards: [], next: 1, rev: 1, ids, known: new Map(), reopens: true };
   const open = () => s.entries.find((e) => e.status === "open");
   const current = () => s.entries.filter((e) => !e.concluded_at).sort((a, b) => a.onset.localeCompare(b.onset)).pop();
   const no = (message, key) => Object.assign(new Error(message), { code: "service_validation_error", translation_key: key });
@@ -2669,8 +2675,8 @@ function logServer({ ids = 2, one = ids === 2, person = ALEX32 } = {}) {
   };
   const actions = {
     start: () => {
-      if (open()) throw no("Validation error: already open", "already_open");
-      if (one) for (const e of s.entries) if (!e.concluded_at) Object.assign(e, { concluded_at: iso(), concluded_by: "new_attack" });
+      if (open() && !(one && open().entry_id === named)) throw no("Validation error: already open", "already_open");
+      if (one) for (const e of s.entries) if (!e.concluded_at) Object.assign(e, { status: "saved", concluded_at: iso(), concluded_by: "new_attack" });
       s.add("open", { onset: iso() });
     },
     medication: (d) => need(open()).medications.push({ name: d.name, time: d.time || iso() }),
@@ -2679,6 +2685,10 @@ function logServer({ ids = 2, one = ids === 2, person = ALEX32 } = {}) {
     aura_ended: (d) => { need(open()).aura_end = d.time || iso(); },
     save: () => { need(open()).status = "saved"; },
     conclude: () => { if (!current()) throw no("Validation error: nothing to conclude", "nothing_to_conclude"); Object.assign(current(), { status: "saved", concluded_at: iso() }); },
+    reopen: (d) => {
+      if (current()) throw no("Validation error: another migraine in progress", "reopen_in_progress");
+      Object.assign(need(s.entries.find((e) => e.entry_id === d.entry_id)), { status: "open", concluded_at: null });
+    },
     discard: () => s.entries.splice(s.entries.indexOf(need(open())), 1),
     check_in: (d) => need(current()).checkins.push({ time: iso(), ...d }),
     edit_entry: (d) => edit(need(s.entries.find((e) => e.entry_id === d.entry_id)), d),
@@ -2687,6 +2697,7 @@ function logServer({ ids = 2, one = ids === 2, person = ALEX32 } = {}) {
     add_medication: (d) => { if (!s.meds.includes(d.name)) s.meds.push(d.name); },
   };
   let age = 0;
+  let named; // start: the log the request names
   const iso = () => new Date(Date.now() - age * 1000).toISOString(); // "now" is the tap
   s.apply = (service, sent) => {
     const before = new Map(s.entries.map((e) => [e, JSON.stringify(e)]));
@@ -2714,10 +2725,12 @@ function logServer({ ids = 2, one = ids === 2, person = ALEX32 } = {}) {
         if (one && entry !== undefined && current() && current().entry_id !== entry) throw open() ? no("Validation error: already open", "already_open") : no("Validation error: That log was closed", "attack_changed");
       } else if (entry && !data.entry_id && target?.entry_id !== entry) throw Object.assign(no("Validation error: That log was closed or deleted in the meantime, so this wasn't saved."), { translation_key: "attack_changed" });
       age = seconds;
+      named = entry;
       try {
         s.known.set(id, { content, reply: { response: actions[service](data) } });
       } finally {
         age = 0;
+        named = undefined;
       }
       s.applied.push(service);
       return s.known.get(id).reply;
@@ -2730,7 +2743,7 @@ function logServer({ ids = 2, one = ids === 2, person = ALEX32 } = {}) {
   s.sync = () => { if (!s.down) for (const c of s.cards) if (c.isConnected) c.hass = { ...c._hass, states: s.states() }; };
   s.hass = () => ({
     locale: {}, user: { id: "u1" }, config: { state: "RUNNING", time_zone: "UTC" }, states: s.states(), entities: {}, devices: {},
-    services: { migraine_barometer: { conclude: {}, add_dose: {}, check_in: {}, add_medication: {} } },
+    services: { migraine_barometer: { conclude: {}, add_dose: {}, check_in: {}, add_medication: {}, ...(one && s.reopens ? { reopen: {} } : {}) } },
     connection: { get connected() { return !s.down; }, addEventListener() {}, removeEventListener() {}, subscribeMessage: async () => () => {} },
     callWS: async (msg) => {
       if (s.down) throw LOST;
@@ -2749,7 +2762,7 @@ function logServer({ ids = 2, one = ids === 2, person = ALEX32 } = {}) {
       if (s.down) throw LOST;
       if (service === "list_entries") {
         const list = s.entries.filter((e) => (!data.status || e.status === data.status) && (!data.start || (e.onset >= data.start && e.onset <= data.end)));
-        return { response: { entries: structuredClone(list) } };
+        return { response: { entries: structuredClone(data.limit ? list.slice(-data.limit) : list) } };
       }
       s.sent.push([service, data]);
       if (s.stalled) return new Promise(() => {});
@@ -2828,8 +2841,25 @@ const SAVES32 = {
     count: (s) => s.entries[0].checkins.length, extra: (s) => assert.ok(s.entries[0].concluded_at),
   },
   conclude: { seed: (s) => { s.add("saved", { onset: "2026-12-19T12:00:00.000Z" }); s.add("open"); }, act: (c) => tap(c, "conclude"), offered: (c) => c._isOpen, count: (s) => s.entries.filter((e) => e.concluded_at).length },
-  "done for now": { act: (c) => tap(c, "save-later"), offered: (c) => c._isOpen, count: (s) => Number(s.entries[0].status === "saved") },
-  discard: { act: (c) => { tap(c, "ask-discard"); tap(c, "dialog-confirm"); }, offered: (c) => c._isOpen, count: (s) => Number(s.entries.length === 0) },
+  "new migraine while a log is open": {
+    only: "start", act: (c) => { tap(c, "ask-start-new"); tap(c, "dialog-confirm"); },
+    offered: (c) => !c._isOpen || c._lastOpenId === "e1", count: (s) => s.entries.length - 1,
+    extra: (s) => assert.deepEqual(s.entries.map((e) => [e.status, Boolean(e.concluded_at)]), [["saved", true], ["open", false]]),
+  },
+  "start time": {
+    begin: (c) => { c._stepEdit = "onset"; c._stepValue = "2026-12-20T09:30"; },
+    act: (c) => tap(c, "step-save", { step: "onset" }), offered: (c) => c._stepEdit !== null, count: (s) => Number(s.entries[0].onset === "2026-12-20T09:30:00.000Z"),
+  },
+  "delete this log": { act: (c) => { tap(c, "ask-delete-log"); tap(c, "dialog-confirm"); }, offered: (c) => c._isOpen, count: (s) => Number(s.entries.length === 0) },
+  "delete this log, stored as saved": {
+    seed: (s) => s.add("saved"), begin: async (c, s) => { c._openFinish(s.entries[0].entry_id); await settle31(); },
+    act: (c) => { tap(c, "ask-delete-log"); tap(c, "dialog-confirm"); }, offered: (c) => c._view === "finish", count: (s) => Number(s.entries.length === 0),
+  },
+  reopen: {
+    seed: (s) => s.add("saved", { concluded_at: "x", fields: { end_time: "2026-12-20T11:30:00.000Z" } }), act: (c) => tap(c, "reopen", { entry: "e1" }),
+    offered: (c) => !c._isOpen, count: (s) => s.entries.filter((e) => e.status === "open").length,
+    extra: (s) => assert.deepEqual([s.entries[0].concluded_at, s.entries[0].fields.end_time], [null, "2026-12-20T11:30:00.000Z"]),
+  },
   "past attack": {
     seed: (s) => s.add("saved", { concluded_at: "x" }), begin: async (c) => { await openHistory(c); c._history.pastOnset = "2026-12-10T08:00"; },
     act: (c) => tap(c, "add-past"), offered: (c) => c._history.pastOnset !== "", count: (s) => s.entries.length - 1,
@@ -2895,9 +2925,9 @@ for (const kind of Object.keys(SAVES32)) {
         await settle31();
         assert.equal(k.count(s), 1);
         assert.ok(s.sent.every(([, data]) => !Object.keys(data).some((key) => key.startsWith("request"))));
-        if (!replaced || kind !== "note") assert.match(said, /Not sure that was saved\. Check the log/);
+        if (!replaced || !["note", "delete this log, stored as saved"].includes(kind)) assert.match(said, /Not sure that was saved\. Check the log/);
         // Text, a time or an edit still open can be saved again: it sets the same thing.
-        if (!["note", "a step's time", "History, Save changes"].includes(kind)) assert.equal(k.offered(c), false, "the form is empty, or shows what's stored");
+        if (!["note", "a step's time", "start time", "History, Save changes"].includes(kind)) assert.equal(k.offered(c), false, "the form is empty, or shows what's stored");
         assert.equal(c._busy, false);
       }));
   }
@@ -2954,10 +2984,10 @@ test("each tap has a new ID, and only a resend uses it again", () => doseCard(as
 test("the answer came just before the card was replaced: the new card says logged too, for as long as usual", () => doseCard(async ({ s, c, advance }) => {
   tap(c, "medication");
   await advance(500);
-  assert.equal(c._message.text, "Fakeprofen logged.");
+  assert.equal(c._message.text, "✓ Saved. Fakeprofen logged.");
   detach(c);
   const next = await put32(s);
-  assert.equal(next._message.text, "Fakeprofen logged.");
+  assert.equal(next._message.text, "✓ Saved. Fakeprofen logged.");
   assert.equal(next._message.reveal, false);
   await advance(120_000);
   assert.ok(!next._message || next._message.main, "closed like any other");
@@ -2974,7 +3004,7 @@ test("a dose sent again keeps the time of the tap", () => doseCard(async ({ s, c
   s.down = false;
   await advance(10_000);
   assert.ok(Math.abs(Date.parse(doseTimes(s)[0]) - tapped) <= 1000, doseTimes(s)[0]);
-  assert.equal(c._message.text, "Fakeprofen logged.");
+  assert.equal(c._message.text, "✓ Saved. Fakeprofen logged.");
 }));
 
 test("until it's known, it's never called logged, and the buttons are back within 15 seconds", () => doseCard(async ({ s, c, advance }) => {
@@ -3019,7 +3049,7 @@ test("an unconfirmed dose, then the same medication 4 hours later: the new one i
   tap(c, "dialog-confirm");
   await advance(1000);
   assert.equal(doses(s), 1, "the new dose is stored");
-  assert.equal(c._message.text, "Fakeprofen logged.");
+  assert.equal(c._message.text, "✓ Saved. Fakeprofen logged.");
   const id = c._unsure[0].id;
   tap(c, "unsure-again", { id });
   await advance(2000);
@@ -3066,7 +3096,7 @@ test("an identical dose from another device isn't taken for this one", () => dos
   setTimeout(() => s.apply("medication", { name: "Fakeprofen" }), 1000);
   await advance(20_000);
   assert.equal(doses(s), 2, "theirs and mine");
-  assert.ok(c.said.includes("Fakeprofen logged."));
+  assert.ok(c.said.includes("✓ Saved. Fakeprofen logged."));
 }));
 
 test("the first try arriving after the second changes nothing", () => doseCard(async ({ s, c, advance }) => {
@@ -3074,13 +3104,13 @@ test("the first try arriving after the second changes nothing", () => doseCard(a
   tap(c, "medication");
   await advance(20_000);
   assert.equal(doses(s), 1);
-  assert.ok(c.said.includes("Fakeprofen logged."));
+  assert.ok(c.said.includes("✓ Saved. Fakeprofen logged."));
   await advance(60_000);
   assert.equal(doses(s), 1);
 }));
 
 test("the attack was deleted and another started meanwhile: nothing goes to the new one, and it says so", () => clocked(async (advance) => {
-  for (const [kind, count] of [["discard", (s) => s.entries.length], ["dose", (s) => 1 + doses(s)], ["check-in", (s) => 1 + s.entries[0].checkins.length]]) {
+  for (const [kind, count] of [["delete this log", (s) => s.entries.length], ["dose", (s) => 1 + doses(s)], ["check-in", (s) => 1 + s.entries[0].checkins.length]]) {
     const s = logServer();
     s.add("open");
     const c = await put32(s);
@@ -3129,7 +3159,7 @@ test("across a full restart: cards built again, the integration not there yet, a
     assert.equal(doses(s), 1);
     assert.equal(c._med.choice, "");
     assert.equal(c._busy, false);
-    assert.deepEqual(c.said.filter(Boolean), ["Fakeprofen logged."]);
+    assert.deepEqual(c.said.filter(Boolean), ["✓ Saved. Fakeprofen logged."]);
     c._person = null;
     detach(c);
   }
@@ -3292,7 +3322,7 @@ for (const [ids, what] of [[2, "b18"], [true, "b17"], [false, "b16 or before"]])
     for (const name of ["Fakeprofen", "Madeupan"]) {
       take(name);
       for (let i = 0; i < 100 && c._busy; i += 1) await advance(100);
-      assert.equal(c._message.text, `${name} logged.`);
+      assert.equal(c._message.text, `✓ Saved. ${name} logged.`);
       c._finish.entry = structuredClone(stale); // not loaded again yet
     }
     assert.deepEqual(names34(older), ["Oldopan", "Fakeprofen", "Madeupan"]);
@@ -3303,7 +3333,7 @@ for (const [ids, what] of [[2, "b18"], [true, "b17"], [false, "b16 or before"]])
     s.apply("edit_entry", { entry_id: older.entry_id, medications: [...older.medications, { name: "Theirs", time: "2026-12-20T09:00:00.000Z" }] });
     take("Fakeprofen");
     await advance(1000);
-    assert.equal(c._message.text, "Fakeprofen logged.");
+    assert.equal(c._message.text, "✓ Saved. Fakeprofen logged.");
     assert.deepEqual(names34(older), ["Oldopan", "Theirs", "Fakeprofen"]);
   }));
 
@@ -3314,7 +3344,7 @@ for (const [ids, what] of [[2, "b18"], [true, "b17"], [false, "b16 or before"]])
       s.cut = { how, only: ids === 2 ? "add_dose" : "edit_entry" };
       take("Fakeprofen");
       await advance(5000);
-      if (ids !== 2) assert.ok(!c.said.includes("Fakeprofen logged.") && c.said.some((text) => /^Not sure that was saved/.test(text)));
+      if (ids !== 2) assert.ok(!c.said.includes("✓ Saved. Fakeprofen logged.") && c.said.some((text) => /^Not sure that was saved/.test(text)));
       take("Madeupan");
       await advance(20_000);
       assert.deepEqual(names34(older), all, how);
@@ -3392,7 +3422,7 @@ test("History: a dose from another device just as Save changes is sent is asked 
   tap(c, "dialog-confirm");
   await advance(1000);
   assert.deepEqual(names34(e), ["Mine"]);
-  assert.equal(c._message.text, "Changes saved.");
+  assert.equal(c._message.text, "✓ Saved. Your changes are in the log.");
   c._person = null;
   detach(c);
 }));
@@ -3651,7 +3681,7 @@ test("the only attack is deleted elsewhere while its list has focus: nothing can
   leave(el);
   await advance(10);
   assert.equal($("pick"), null);
-  assert.match(root.textContent, /No saved attacks yet/);
+  assert.match(root.textContent, /No attacks logged yet/);
 }, { seed: (s) => s.add("saved", { concluded_at: "x" }) }));
 
 test("an attack added elsewhere doesn't move History while its list has focus", () => drawn35(async ({ s, c, $, open, press, leave, advance }) => {
@@ -3860,7 +3890,7 @@ test("two devices tap New migraine at the same moment: one new log, and the othe
   assert.equal(s.entries.length, 2);
   assert.equal(going36(s).length, 1);
   const told = [c, other].map((x) => x._message?.text).filter(Boolean);
-  assert.deepEqual(told, ["A log was already started, maybe on another device. It's open now."]);
+  assert.deepEqual(told.filter((text) => !text.startsWith("✓ Saved")), ["A log was already started, maybe on another device. It's open now."]);
   assert.ok(c._isOpen && other._isOpen);
   other._person = null;
   detach(other);
@@ -3897,13 +3927,12 @@ test("a dose held up while a new migraine is started lands on the old one", () =
   assert.deepEqual(old.medications.map((m) => m.name), ["Fakeprofen"]);
   assert.deepEqual(s.entries[1].medications, []);
   assert.deepEqual(going36(s), [s.entries[1].entry_id]);
-  assert.ok(c.said.includes("Fakeprofen logged."));
+  assert.ok(c.said.includes("✓ Saved. Fakeprofen logged."));
   c._person = null;
   detach(c);
 }));
 
-test("Next steps of a log that was concluded elsewhere offers no check-in: that would go to the new one", () => drawn35(async ({ s, c, $, button, press, advance }) => {
-  press("finish");
+test("the screen of a log that was concluded elsewhere offers no check-in: that would go to the new one", () => drawn35(async ({ s, c, $, button, press, advance }) => {
   await advance(100);
   assert.ok(button("check-in-manual"));
   s.apply("start", {});
@@ -3929,7 +3958,7 @@ test("two people, each with a migraine in progress, on one dashboard: nothing cr
   tap(a, "medication");
   tap(j, "medication");
   await advance(200);
-  assert.equal(j._message.text, "Fakeprofen logged.");
+  assert.equal(j._message.text, "✓ Saved. Fakeprofen logged.");
   assert.deepEqual([a._unsure.length, j._unsure.length], [1, 0], "Jordan's card has nothing in doubt");
   await advance(20_000);
   answerCheckIn(j);
@@ -3942,7 +3971,7 @@ test("two people, each with a migraine in progress, on one dashboard: nothing cr
   await told();
   tap(a, "start");
   await advance(100);
-  tap(a, "save-later");
+  await a._call("save"); // by an automation
   await advance(100);
   await told();
   tap(a, "ask-start-new");
@@ -3964,3 +3993,262 @@ test("two people, each with a migraine in progress, on one dashboard: nothing cr
   assert.deepEqual(jordan.entries, before);
   for (const x of [a2, j2]) { x._person = null; detach(x); }
 }));
+
+/* --- One attack screen, open or saved, and fixing mistakes --- */
+
+const TWO_HOURS = 2 * HOURS;
+/** A log with a dose and a severity, stored as open or as saved. */
+const going37 = (status, extra = {}) => (s) =>
+  s.add(status, { medications: [{ name: "Fakeprofen", time: new Date(Date.now() - 1800e3).toISOString() }], fields: { headache_severity: 6 }, ...extra });
+const over37 = (extra = {}) => going37("saved", { concluded_at: "2026-12-20T11:50:00.000Z", ...extra });
+
+test("the attack screen is the same whether the log is stored as open or saved", async () => {
+  const seen = [];
+  for (const status of ["open", "saved"]) {
+    await drawn35(async ({ c, root, button, advance }) => {
+      await advance(100);
+      const text = root.querySelector("ha-card").textContent.replace(/\s+/g, " ");
+      seen.push(text);
+      assert.match(text, /Migraine in progress/);
+      assert.match(text, /Everything saves as you go\. You can close this any time and come back\./);
+      for (const action of ["medication", "aura-ended", "eased-now", "conclude", "history", "ask-start-new", "ask-delete-log"]) assert.ok(button(action), `${status}: ${action}`);
+      assert.equal(button("start"), null);
+      assert.equal(button("finish-done"), null, "nowhere to go back to");
+      assert.equal(c._dialog, null);
+    }, { seed: going37(status) });
+  }
+  assert.equal(seen[0], seen[1]);
+});
+
+test("medication comes first, then aura, how it's going, and the ending; a due check-in is above them all", () => drawn35(async ({ c, root, advance }) => {
+  await advance(100);
+  const order = () => root.querySelectorAll("h3").map((h) => h.textContent).filter((h) => ["Medication", "Aura", "How it's going", "More details", "Ending", "2-hour check-in"].includes(h));
+  assert.deepEqual(order(), ["Medication", "Aura", "How it's going", "More details", "Ending"]);
+  c._person.check_in_due = { kind: "two_hour", entry_id: "e1", due_at: new Date(Date.now() - 1000).toISOString() };
+  c._render();
+  assert.deepEqual(order(), ["2-hour check-in", "Medication", "Aura", "How it's going", "More details", "Ending"]);
+  assert.equal(root.querySelector("ol"), null);
+}, { seed: going37("open") }));
+
+test("an answered question says Saved beside its name, and only once it's confirmed", () => drawn35(async ({ s, c, root, $, advance }) => {
+  await advance(100);
+  s.cut = { how: "before" };
+  c._setField("o", "headache_severity", 8);
+  await advance(1000);
+  assert.equal(root.querySelector(".message.saved"), null, "no answer yet");
+  await advance(10_000);
+  assert.equal(s.entries[0].fields.headache_severity, 8);
+  const mark = root.querySelector(".message.saved");
+  assert.equal(mark.textContent, "✓ Saved");
+  assert.equal(mark.parentNode, $("o-headache_severity-name"));
+  assert.equal(c._message.reveal, false, "never scrolls the page back to an answered question");
+  await advance(15_000);
+  assert.equal(root.querySelector(".message"), null, "gone again");
+  // Turned down: an error, never Saved.
+  s.cut = { how: "refused" };
+  c._setField("o", "headache_severity", 3);
+  await advance(500);
+  assert.equal(root.querySelector(".message.saved"), null);
+  assert.ok(root.querySelector(".message.error"));
+  assert.equal(c._openEntry.fields.headache_severity, 8);
+}, { seed: going37("open") }));
+
+test("clearing a severity says Saved too, though its Clear button is gone", () => drawn35(async ({ s, root, $, press, advance }) => {
+  await advance(100);
+  press("clear-field");
+  await advance(500);
+  assert.equal(s.entries[0].fields.headache_severity, undefined);
+  assert.equal(root.querySelector(".message.saved").parentNode, $("f-headache_severity-name"));
+}, { seed: going37("saved") }));
+
+for (const status of ["open", "saved"]) {
+  test(`History and back again: the ${status} log's screen, with the half-chosen medication`, () => drawn35(async ({ c, $, button, press, choose, open, leave, advance }) => {
+    await advance(100);
+    const list = open("med-choice");
+    choose(list, "Madeupan");
+    leave(list);
+    press("history");
+    await advance(500);
+    assert.equal(c._view, "history");
+    assert.match($("pick").textContent, /In progress · /, "listed too, so a wrong dose can be fixed");
+    assert.match($("hm-name-0").value, /Fakeprofen/);
+    press("back");
+    await advance(100);
+    assert.equal($("med-choice").value, "Madeupan");
+    press("history");
+    await advance(500);
+    press("finish"); // Continue this log
+    await advance(100);
+    assert.ok(button("medication"));
+    assert.equal(button("finish-done"), null);
+  }, { seed: going37(status) }));
+
+  test(`the ${status} log is concluded on another device: back to the main screen, and Conclude here too`, () => drawn35(async ({ s, c, root, button, press, advance }) => {
+    await advance(100);
+    s.apply("conclude", {});
+    s.sync();
+    c._onLogChanged({ changed: ["e1"], current_entry_id: null, check_in_due: null, next_check_in: null });
+    await advance(500);
+    assert.ok(button("start"));
+    press("reopen");
+    await advance(500);
+    assert.ok(button("medication"));
+    press("conclude");
+    await advance(500);
+    assert.ok(button("start"));
+    assert.match(root.querySelector(".message").textContent, /^✓ Saved\. Migraine log concluded\.$/);
+  }, { seed: going37(status) }));
+}
+
+test("after 72 hours a saved log's screen gives way by itself", () => drawn35(async ({ c, button, advance }) => {
+  await advance(100);
+  assert.ok(button("medication"));
+  await advance(TWO_HOURS);
+  assert.ok(button("start"));
+  assert.equal(c._view, "main");
+}, { seed: going37("saved", { onset: "2026-12-17T13:00:00.000Z" }) }));
+
+test("an automation saves the log while a note is being typed: the note is kept and saved to it", () => drawn35(async ({ s, c, advance }) => {
+  await advance(100);
+  type(c, "o", "notes", "half a note");
+  s.apply("save", {});
+  s.sync();
+  await advance(500);
+  assert.equal(s.entries[0].fields.notes, "half a note");
+  assert.deepEqual(c._typing, {});
+  assert.equal(c._message.text, "✓ Saved");
+}, { seed: going37("open") }));
+
+test("the log is concluded elsewhere while a note is being typed: not saved, and it says so", () => drawn35(async ({ s, c, button, advance }) => {
+  await advance(100);
+  type(c, "o", "notes", "half a note");
+  s.apply("conclude", {});
+  s.sync();
+  await advance(500);
+  assert.equal(s.entries[0].fields.notes, undefined);
+  assert.match(c._message.text, /the text you were typing wasn't saved/);
+  assert.ok(button("start"));
+}, { seed: going37("open") }));
+
+test("the start time can be changed, and it says the weather isn't taken again", () => drawn35(async ({ s, c, root, $, press, advance }) => {
+  await advance(100);
+  root.querySelector('[data-step="onset"]').attrs.id = "change-start";
+  c._onClick({ target: $("change-start") });
+  assert.equal($("step-time").value, "2026-12-20T11:00");
+  assert.match(root.textContent, /The weather recorded at the start stays as it is\. It isn't taken again for the new time\./);
+  c._stepValue = "2026-12-20T10:15";
+  press("step-save");
+  await advance(500);
+  assert.equal(s.entries[0].onset, "2026-12-20T10:15:00.000Z");
+  assert.match(root.querySelector(".message").textContent, /^✓ Saved\. Start time changed\.$/);
+  assert.equal($("step-time"), null);
+}, { seed: going37("open") }));
+
+for (const [status, action] of [["open", "discard"], ["saved", "delete_entry"]]) {
+  test(`Delete this log asks first, then deletes the ${status} one`, () => drawn35(async ({ s, c, root, button, press, advance }) => {
+    await advance(100);
+    press("ask-delete-log");
+    assert.equal(c._dialog.title, "Delete this log?");
+    assert.match(c._dialog.text, /This can't be undone/);
+    press("dialog-cancel");
+    await advance(100);
+    assert.equal(s.sent.length, 0);
+    press("ask-delete-log");
+    press("dialog-confirm");
+    await advance(500);
+    assert.deepEqual([s.entries.length, s.sent[0][0]], [0, action]);
+    assert.ok(button("start"));
+    assert.equal(root.querySelector(".message").textContent, "Log deleted.");
+  }, { seed: going37(status) }));
+}
+
+test("This is a new migraine on an open log asks, concludes it and starts one, in a single save", () => drawn35(async ({ s, c, root, press, advance }) => {
+  await advance(100);
+  press("ask-start-new");
+  assert.equal(c._dialog.title, "Is this a new migraine?");
+  press("dialog-alt"); // Same migraine: it's here already
+  await advance(100);
+  assert.deepEqual([s.sent.length, c._view], [0, "main"]);
+  press("ask-start-new");
+  press("dialog-confirm");
+  await advance(500);
+  assert.deepEqual(sent36(s), [["start", { request_entry: "e1" }]]);
+  assert.deepEqual(s.entries.map((e) => [e.status, Boolean(e.concluded_at)]), [["saved", true], ["open", false]]);
+  assert.equal(root.querySelector(".message").textContent, "✓ Saved. The log has started.");
+}, { seed: going37("open") }));
+
+test("the same with an integration from before 0.3: concludes the open log first", () => drawn35(async ({ s, press, advance }) => {
+  await advance(100);
+  press("ask-start-new");
+  press("dialog-confirm");
+  await advance(500);
+  assert.deepEqual(sent36(s).map(([service]) => service), ["conclude", "start"]);
+  assert.deepEqual(s.entries.map((e) => e.status), ["saved", "open"]);
+}, { seed: (s) => { s.reopens = false; going37("open")(s); } }));
+
+/* --- Reopen --- */
+
+test("Reopen is offered for the newest concluded log on the main screen and in History, and opens it", async () => {
+  for (const from of ["main", "history"]) {
+    await drawn35(async ({ s, c, root, $, button, press, choose, open, leave, advance }) => {
+      await advance(500);
+      if (from === "history") {
+        press("history");
+        await advance(500);
+        const list = open("pick");
+        choose(list, "e1"); // an older one: never
+        leave(list);
+        await advance(100);
+        assert.equal(button("reopen"), null);
+        choose(open("pick"), "e2");
+        leave($("pick"));
+        await advance(100);
+      }
+      assert.equal(button("reopen").dataset.entry, "e2");
+      press("reopen");
+      await advance(500);
+      assert.deepEqual(sent36(s), [["reopen", { entry_id: "e2" , request_entry: "e2" }]]);
+      assert.equal(s.entries[1].fields.headache_severity, 6);
+      assert.equal(c._isOpen, true);
+      assert.ok(button("medication"));
+      assert.match(root.querySelector(".message").textContent, /^✓ Saved\. The log is open again/);
+    }, { seed: (s) => { over37({ onset: "2026-12-19T10:00:00.000Z" })(s); over37()(s); } });
+  }
+});
+
+test("Reopen isn't offered after 72 hours, with one in progress, or by an integration without it", async () => {
+  for (const seed of [
+    over37({ onset: "2026-12-17T11:00:00.000Z" }),
+    (s) => { s.reopens = false; over37()(s); },
+    (s) => { over37({ onset: "2026-12-19T10:00:00.000Z" })(s); going37("saved")(s); },
+  ]) {
+    await drawn35(async ({ s, button, press, advance }) => {
+      await advance(500);
+      assert.equal(button("reopen"), null);
+      press("history");
+      await advance(500);
+      assert.equal(button("reopen"), null);
+      assert.equal(s.sent.length, 0);
+    }, { seed });
+  }
+});
+
+test("Reopen goes away by itself 72 hours after the start", () => drawn35(async ({ button, advance }) => {
+  await advance(500);
+  assert.ok(button("reopen"));
+  await advance(TWO_HOURS);
+  assert.equal(button("reopen"), null);
+}, { seed: over37({ onset: "2026-12-17T13:00:00.000Z" }) }));
+
+/* --- Where more questions are switched on --- */
+
+test("More details says where more questions are, only when a common group is off", () => {
+  const line = (groups) => proto._moreQuestions.call({ _entities: { name: "Alex" }, _person: { groups } });
+  const both = line({ common_triggers: false, symptom_detail: false, track_menstrual_cycle: false });
+  assert.match(both, /Common triggers and Symptom detail/);
+  assert.match(both, /An administrator does it .*the gear next to Alex > Change settings/);
+  assert.ok(!/menstrual|cycle/i.test(both));
+  assert.match(line({ common_triggers: true, symptom_detail: false }), /switched on: Symptom detail\./);
+  assert.equal(line({ common_triggers: true, symptom_detail: true, track_menstrual_cycle: false }), "");
+  assert.equal(line(undefined), "", "an integration that doesn't say");
+});

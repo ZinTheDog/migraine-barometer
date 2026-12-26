@@ -18,8 +18,10 @@ Travelling and the last spot are kept until it reports again.
 
 Only the state and attributes Home Assistant already has are read, through
 state-change listeners: the device is never asked for its location.
-Coordinates are used only to measure the distance and pick a rounded spot (about 1 km);
-they're never shown or stored, so after a restart during such a silence
+Coordinates are used only to measure the distance, pick a rounded spot (about 1 km)
+and, if the person saves the city with each attack, check that the phone's
+city is from the same spot (city.py). They're never shown, and stored only
+rounded, in the log of an attack that starts while travelling. So after a restart during such a silence
 Travelling is kept but the spot isn't known.
 """
 
@@ -54,6 +56,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from .city import CONF_SAVE_CITY, DEFAULT_SAVE_CITY, city_now
 from .const import (
     AWAY_RELOCATE_INTERVAL,
     CONF_DEVICE_TRACKER,
@@ -191,6 +194,7 @@ class PersonCoordinator(DataUpdateCoordinator[PersonSnapshot]):
             CONF_PERSON_ENTITY
         ) or subentry.data.get(CONF_DEVICE_TRACKER)
         self.radius_km = radius_km
+        self.save_city = bool(subentry.data.get(CONF_SAVE_CITY, DEFAULT_SAVE_CITY))
         self._place = place
         self._pools = pools
         self._home_elevation = home_elevation
@@ -438,6 +442,15 @@ class PersonCoordinator(DataUpdateCoordinator[PersonSnapshot]):
         them while at home."""
         if not self._travelling and self.data is not None:
             self._async_recompute()
+
+    def city(self) -> dict[str, str]:
+        """City, state and country where the person is now, for an attack's
+        snapshot: empty unless they turned it on and it's sure (city.py)."""
+        if not self.save_city:
+            return {}
+        state = self.hass.states.get(self.tracked_entity or "")
+        position = _position(state) if state is not None else None
+        return city_now(self.hass, self.tracked_entity, self._place, position)
 
     def _tracker_not_loaded(self) -> bool:
         if not self.tracked_entity:

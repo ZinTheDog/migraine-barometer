@@ -246,9 +246,10 @@ async def test_travel_radius_out_of_range(
 # --- People ----------------------------------------------------------------
 
 LOG_DEFAULTS = {
+    "save_city": False,
     "basics": True,
-    "common_triggers": False,
-    "symptom_detail": False,
+    "common_triggers": True,
+    "symptom_detail": True,
     "track_menstrual_cycle": False,
     # Quiet hours, with their defaults.
     "quiet_start": "22:00:00",
@@ -261,15 +262,16 @@ LOG_DEFAULTS = {
 
 
 async def test_person_logging_settings(hass: HomeAssistant, mock_open_meteo) -> None:
-    """Basics on, the rest off; menstrual tracking is a yes/no question that
-    is off by default (never a sex or gender question)."""
+    """Every group on for a new person, except menstrual tracking: a yes/no
+    question that is off by default (never a sex or gender question)."""
     entry = await setup_place(hass)
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, "person"), context={"source": config_entries.SOURCE_USER}
     )
     fields = {str(field): field for field in result["data_schema"].schema}
     assert fields["track_menstrual_cycle"].default() is False
-    assert fields["basics"].default() is True
+    for group in ("basics", "common_triggers", "symptom_detail"):
+        assert fields[group].default() is True
     assert not [name for name in fields if "sex" in name or "gender" in name]
 
     result = await hass.config_entries.subentries.async_configure(
@@ -277,12 +279,13 @@ async def test_person_logging_settings(hass: HomeAssistant, mock_open_meteo) -> 
         {
             CONF_NAME: "Alex",
             "medications": " Fakeprofen ,, Testamol ",
-            "common_triggers": True,
+            "common_triggers": False,
         },
     )
     (subentry,) = entry.subentries.values()
     assert subentry.data["medications"] == "Fakeprofen, Testamol"
-    assert subentry.data["common_triggers"] is True
+    assert subentry.data["common_triggers"] is False
+    assert subentry.data["symptom_detail"] is True
     assert subentry.data["track_menstrual_cycle"] is False
     await hass.async_block_till_done()  # adding a person reloads the place
 
@@ -354,6 +357,41 @@ async def test_person_or_tracker_not_both(
     assert result["errors"] == {"base": "one_tracker"}
 
 
+async def test_reconfigure_keeps_question_groups(
+    hass: HomeAssistant, mock_open_meteo
+) -> None:
+    """The defaults are only for new people: someone already set up keeps
+    what they chose, also if a group is missing from what's sent. A person
+    stored without the settings stays at basics only."""
+    chosen = {"basics": False, "common_triggers": False, "symptom_detail": True}
+    entry = await setup_place(hass, people=[person("Alex", **chosen), person("Jordan")])
+    expected = {
+        "Alex": chosen,
+        "Jordan": {"basics": True, "common_triggers": False, "symptom_detail": False},
+    }
+    for sub in list(entry.subentries.values()):
+        result = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, "person"),
+            context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": sub.subentry_id},
+        )
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"], {"next_step_id": "settings"}
+        )
+        shown = {
+            str(field): field.description["suggested_value"]
+            for field in result["data_schema"].schema
+            if str(field) in chosen
+        }
+        assert shown == expected[sub.title]
+        await hass.config_entries.subentries.async_configure(
+            result["flow_id"], {CONF_NAME: sub.title}
+        )
+        await hass.async_block_till_done()
+        data = entry.subentries[sub.subentry_id].data
+        assert {group: data[group] for group in chosen} == expected[sub.title]
+        assert data["track_menstrual_cycle"] is False
+
+
 async def test_reconfigure_person(hass: HomeAssistant, mock_open_meteo) -> None:
     entry = await setup_place(
         hass,
@@ -365,7 +403,13 @@ async def test_reconfigure_person(hass: HomeAssistant, mock_open_meteo) -> None:
         (entry.entry_id, "person"),
         context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": alex.subentry_id},
     )
-    assert result["step_id"] == "reconfigure"
+    assert result["type"] is FlowResultType.MENU
+    # No import yet, so nothing to undo.
+    assert result["menu_options"] == ["settings", "import_file"]
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"next_step_id": "settings"}
+    )
+    assert result["step_id"] == "settings"
 
     # Another person's name is refused...
     result = await hass.config_entries.subentries.async_configure(
@@ -386,6 +430,9 @@ async def test_reconfigure_person(hass: HomeAssistant, mock_open_meteo) -> None:
         CONF_NAME: "Alex",
         CONF_DEVICE_TRACKER: "device_tracker.alex_phone",
         **LOG_DEFAULTS,
+        # Already set up, without these: the new defaults don't apply.
+        "common_triggers": False,
+        "symptom_detail": False,
     }
     assert entry.state is ConfigEntryState.LOADED
 

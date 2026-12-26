@@ -7,28 +7,35 @@ entry has a stable ID that never changes, the person's sub-entry ID,
 created and updated times, its fields and the conditions snapshot.
 
 A person has at most one entry that isn't concluded: the
-migraine in progress. It's open until it's saved ("Done for now") or
-discarded, which deletes it. Concluding is a separate step that
+migraine in progress. It's open until it's saved, concluded or
+discarded, which deletes it. The card leaves it open until it's
+concluded. Concluding is a separate step that
 ends the log: until then check-ins and doses can still be added to a
 saved entry. Starting another attack concludes a saved one in the same
 step. Every entry is concluded by itself 72 hours after its onset
-(checkins.py). Times are stored as ISO 8601 in UTC,
+(checkins.py). Until then the newest one can be reopened. Times are stored as ISO 8601 in UTC,
 and the snapshot's values in metric.
 
 Beside the entries the store holds the request IDs already applied, so a
 save the card sends again isn't applied twice. Older versions ignore them
 and drop them at their next save, so going back to one needs no conversion.
+
+An imported entry (import_csv.py) also has "import": the import's ID, when
+it was made and the entry's updated time then, so Undo last import can tell
+which entries it added and which have been edited since. Older versions
+keep it without using it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final
 import uuid
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -40,16 +47,19 @@ from .checkins import (
     CONCLUDED_BY_NEW,
     CONCLUDED_BY_USER,
     CONCLUDE_AFTER,
+    EASED_PAIN,
     END_CHECKIN,
     END_SLEPT,
     END_USER,
     KIND_MANUAL,
     KIND_NEXT_DAY,
+    SEVERITY_NOTED,
     Quiet,
     check_in_due,
     due_now,
     eased_from_checkins,
     morning_after,
+    note_severity,
 )
 from .const import DOMAIN
 from .log_fields import FIELDS_BY_KEY, GROUP_LABELS, TIME, enabled_groups
@@ -128,6 +138,16 @@ def _check_medication_lead(value: datetime, onset: datetime) -> None:
         raise error(
             "medication_too_early", hours=int(MEDICATION_LEAD.total_seconds() // 3600)
         )
+
+
+@dataclass(frozen=True, slots=True)
+class LastImport:
+    """What Undo last import would do."""
+
+    import_id: str
+    at: str  # UTC, ISO 8601
+    remove: list[str]  # entry IDs
+    edited: int  # changed since, so they stay
 
 
 class _LogStore(Store[dict[str, Any]]):
@@ -218,6 +238,29 @@ class AttackLog:
         if self.requests:
             data["requests"] = self.requests
         await self._store.async_save(data)
+
+    async def _async_on_disk(self) -> dict[str, str | None] | None:
+        """The import ID of every entry in the file, by entry ID, or None if
+        the file can't be read.
+
+        Home Assistant's Store logs a failed write instead of raising it, so
+        having saved isn't proof. A second Store reads the file itself.
+        """
+        store = _LogStore(
+            self.hass,
+            STORAGE_VERSION,
+            f"{DOMAIN}.{self.entry_id}",
+            minor_version=STORAGE_MINOR_VERSION,
+            atomic_writes=True,
+        )
+        try:
+            data = await store.async_load()
+        except (HomeAssistantError, OSError):
+            return None
+        return {
+            entry["id"]: (entry.get("import") or {}).get("id")
+            for entry in (data or {}).get("entries", [])
+        }
 
     async def async_once(
         self,
@@ -312,20 +355,22 @@ class AttackLog:
         found = [entry for entry in self.entries if entry["person"] == person]
         return max(found, key=lambda entry: entry["onset"]) if found else None
 
-    def saved_onsets(self, person: str) -> list[datetime]:
-        """Onsets of a person's saved attacks, oldest first."""
+    def onsets(self, person: str) -> list[datetime]:
+        """Onsets of a person's attacks, oldest first, with the one in
+        progress: an attack counts from its start, which can be days before
+        its log is concluded."""
         return sorted(
             dt_util.parse_datetime(entry["onset"])
             for entry in self.entries
-            if entry["person"] == person and entry["status"] == STATUS_SAVED
+            if entry["person"] == person
         )
 
     def last_attack(self, person: str) -> datetime | None:
-        onsets = self.saved_onsets(person)
+        onsets = self.onsets(person)
         return onsets[-1] if onsets else None
 
     def days_since_last(self, person: str) -> int | None:
-        """Calendar days in local time since the last saved attack's onset."""
+        """Calendar days in local time since the last attack's onset."""
         last = self.last_attack(person)
         if last is None:
             return None
@@ -333,7 +378,7 @@ class AttackLog:
 
     def attacks_in_last_days(self, person: str, days: int = RECENT_DAYS) -> int:
         since = dt_util.utcnow() - timedelta(days=days)
-        return sum(onset >= since for onset in self.saved_onsets(person))
+        return sum(onset >= since for onset in self.onsets(person))
 
     # --- Changing ------------------------------------------------------------
 
@@ -351,12 +396,18 @@ class AttackLog:
         return entry
 
     async def async_start(
-        self, person: str, onset: datetime, snapshot: dict[str, Any]
+        self,
+        person: str,
+        onset: datetime,
+        snapshot: dict[str, Any],
+        seen: str | None = None,
     ) -> dict[str, Any]:
         """Open a new entry. A saved one that isn't concluded yet is
         concluded in the same step, and written in the same file write, so
-        there's never only one of the two."""
-        if self.open_entry(person) is not None:
+        there's never only one of the two. An open one only if the call
+        names it (seen: the one the person said isn't this migraine)."""
+        going = self.open_entry(person)
+        if going is not None and going["id"] != seen:
             raise error("already_open")
         before = self._unconcluded(person)
         for old in before:
@@ -428,7 +479,9 @@ class AttackLog:
         self, person: str, when: datetime
     ) -> dict[str, Any]:
         entry = self._require_open(person)
+        before = {**entry}
         entry["aura_end"] = self._after_onset(entry, when, "aura end").isoformat()
+        _auto_eased(entry, before)
         self._touch(entry)
         await self._async_changed(entry)
         return entry
@@ -465,12 +518,16 @@ class AttackLog:
         values: dict[str, Any],
         end_time_source: str | None = None,
         quiet: Quiet | None = None,
+        now: datetime | None = None,
     ) -> dict[str, Any]:
+        """now: when the person tapped, for a save sent again."""
         entry = self._require_open(person)
         onset = dt_util.parse_datetime(entry["onset"])
         values = _with_slept_end(values, end_time_source, onset, quiet)
         checked = self._checked_fields(settings, values, onset)
+        severity = entry["fields"].get("headache_severity")
         entry["fields"].update(checked)
+        note_severity(entry, severity, now or dt_util.utcnow())
         if "end_time" in checked:
             entry["end_time_source"] = end_time_source or END_USER
         self._touch(entry)
@@ -497,6 +554,7 @@ class AttackLog:
         clear: list[str],
         end_time_source: str | None = None,
         quiet: Quiet | None = None,
+        now: datetime | None = None,
     ) -> dict[str, Any]:
         """A changed copy of an entry, checked as a whole.
 
@@ -536,7 +594,10 @@ class AttackLog:
         entry["fields"].update(self._checked_fields(settings, fields, start))
         if "end_time" in fields:
             entry["end_time_source"] = end_time_source or END_USER
-        _auto_eased(entry)
+        note_severity(
+            entry, base["fields"].get("headache_severity"), now or dt_util.utcnow()
+        )
+        _auto_eased(entry, base)
         # Times already stored must still fit a moved onset.
         if entry["aura_end"] and dt_util.parse_datetime(entry["aura_end"]) < start:
             raise error("before_onset", field="aura end")
@@ -580,6 +641,7 @@ class AttackLog:
         if snapshot is None:
             base["snapshot_reason"] = REASON_ADDED_LATER
         entry = self._build(base, settings, **changes)
+        entry.pop(SEVERITY_NOTED, None)  # it says how the attack was, not how it is now
         onset = dt_util.parse_datetime(entry["onset"])
         utcnow = dt_util.utcnow()
         # Older than 72 hours: concluded straight away, as it would have been.
@@ -619,6 +681,91 @@ class AttackLog:
                 record["result"].pop("check_in", None)
         await self._async_changed(entry, status=STATUS_DELETED)
         return entry
+
+    # --- Importing (import_csv.py) ---------------------------------------------
+
+    @callback
+    def _tell(self, person: str, entry_ids: list[str]) -> None:
+        """Tell everyone once about a change to many entries."""
+        self.notify()
+        async_dispatcher_send(
+            self.hass, SIGNAL_LOG_CHANGED, self.entry_id, person, entry_ids
+        )
+
+    async def async_import(self, person: str, entries: list[dict[str, Any]]) -> None:
+        """Add entries from a file, all in one write.
+
+        The caller has just checked, without waiting for anything since,
+        that none of them is in the log. Every one is concluded, so a
+        migraine in progress isn't touched. If the file on disk doesn't have
+        them afterwards, they're taken out again and it's an error: never
+        say they're saved when a restart would lose them.
+        """
+        known = {entry["id"] for entry in self.entries}
+        if any(entry["id"] in known or not entry["concluded_at"] for entry in entries):
+            raise ValueError("Only new, concluded entries can be imported")
+        import_id = uuid.uuid4().hex
+        at = dt_util.utcnow().isoformat()
+        new = [
+            {
+                **entry,
+                "person": person,
+                "import": {"id": import_id, "at": at, "updated": entry["updated"]},
+            }
+            for entry in entries
+        ]
+        self.entries.extend(new)
+        await self._async_store()
+        on_disk = await self._async_on_disk()
+        ids = [entry["id"] for entry in new]
+        if on_disk is None or any(on_disk.get(item) != import_id for item in ids):
+            gone = set(ids)
+            self.entries = [entry for entry in self.entries if entry["id"] not in gone]
+            await self._async_store()
+            self._tell(person, ids)
+            raise error("import_not_saved")
+        self._tell(person, ids)
+
+    def last_import(self, person: str) -> LastImport | None:
+        """The person's newest import with entries Undo can still remove:
+        those not edited since."""
+        imported = [
+            entry
+            for entry in self.entries
+            if entry["person"] == person and entry.get("import")
+        ]
+        unedited = [e for e in imported if e["updated"] == e["import"]["updated"]]
+        if not unedited:
+            return None
+        newest = max(unedited, key=lambda entry: entry["import"]["at"])["import"]
+        remove = [e["id"] for e in unedited if e["import"]["id"] == newest["id"]]
+        total = sum(entry["import"]["id"] == newest["id"] for entry in imported)
+        return LastImport(newest["id"], newest["at"], remove, total - len(remove))
+
+    async def async_undo_import(self, person: str, import_id: str) -> LastImport:
+        """Remove what the last import added, except entries edited since.
+        import_id: the one the person was shown."""
+        last = self.last_import(person)
+        if last is None or last.import_id != import_id:
+            raise error("import_changed")
+        gone = set(last.remove)
+        removed = [entry for entry in self.entries if entry["id"] in gone]
+        # As when one entry is deleted (_async_remove).
+        for record in self.requests.values():
+            if record["result"]["entry_id"] in gone:
+                record["content"] = None
+                record["result"].pop("check_in", None)
+        self.entries = [entry for entry in self.entries if entry["id"] not in gone]
+        await self._async_store()
+        on_disk = await self._async_on_disk()
+        if on_disk is None or gone & on_disk.keys():
+            # Not removed from the file, so a restart would bring them back.
+            self.entries.extend(removed)
+            await self._async_store()
+            self._tell(person, last.remove)
+            raise error("undo_not_saved")
+        self._tell(person, last.remove)
+        return last
 
     def find(
         self,
@@ -666,6 +813,38 @@ class AttackLog:
         entry = self._require_current(person, "nothing_to_conclude")
         self._conclude(entry, CONCLUDED_BY_USER)
         await self._async_changed(entry, concluded_at=local_iso(entry["concluded_at"]))
+        return entry
+
+    async def async_reopen(
+        self, person: str, quiet: Quiet, entry_id: str | None = None
+    ) -> dict[str, Any]:
+        """Take back a conclusion: the entry is open again, with everything
+        recorded in it. Only the person's newest entry (without entry_id,
+        that one), within 72 hours of its onset, and only while nothing
+        else is in progress."""
+        newest = self.newest_entry(person)
+        entry = newest if entry_id is None else self.get_entry(person, entry_id)
+        if entry is None:
+            raise error("nothing_to_reopen")
+        if (going := self.current_entry(person)) is not None:
+            raise error("reopen_not_concluded" if going is entry else "reopen_in_progress")
+        if entry["onset"] < newest["onset"]:
+            raise error("reopen_not_newest")
+        now = dt_util.utcnow()
+        if now >= dt_util.parse_datetime(entry["onset"]) + CONCLUDE_AFTER:
+            raise error(
+                "reopen_too_late", hours=int(CONCLUDE_AFTER.total_seconds() // 3600)
+            )
+        entry["status"] = STATUS_OPEN
+        entry["concluded_at"] = entry["concluded_by"] = None
+        # Check-ins that came due meanwhile get no event now. They can
+        # still be answered.
+        notified = entry.setdefault("check_ins_notified", [])
+        notified.extend(
+            due.key for due in due_now(entry, quiet, now) if due.key not in notified
+        )
+        self._touch(entry)
+        await self._async_changed(entry)
         return entry
 
     async def async_auto_conclude(self, entry: dict[str, Any]) -> None:
@@ -724,8 +903,9 @@ class AttackLog:
             item["back_to_normal"] = back_to_normal
         if note:
             item["note"] = note.strip()
-        entry.setdefault("checkins", []).append(item)
-        _auto_eased(entry)
+        before = {**entry}
+        entry["checkins"] = [*entry.get("checkins", []), item]
+        _auto_eased(entry, before)
         self._touch(entry)
         await self._async_changed(
             entry, check_in={**item, "time": local_iso(item["time"])}
@@ -758,12 +938,20 @@ def _with_slept_end(
     return values
 
 
-def _auto_eased(entry: dict[str, Any]) -> None:
+def _auto_eased(entry: dict[str, Any], before: dict[str, Any]) -> None:
     """Fill Headache eased (end_time) from check-ins, unless the user set it.
-    A recurrence (moderate or severe pain later) clears it again."""
+    A recurrence (moderate or severe pain later) clears it again.
+
+    before: the entry as it was. A stored time stays when this change has
+    nothing to do with it: older versions filled it in by a looser rule, and
+    what's stored isn't rewritten.
+    """
     if entry.get("end_time_source") not in (None, END_CHECKIN):
         return
     eased = eased_from_checkins(entry)
+    stored = entry["fields"].get("end_time")
+    if stored and eased == eased_from_checkins(before) and not _pain_after(entry, stored):
+        return
     if eased is None:
         entry["fields"].pop("end_time", None)
         entry["end_time_source"] = None
@@ -772,13 +960,22 @@ def _auto_eased(entry: dict[str, Any]) -> None:
         entry["end_time_source"] = END_CHECKIN
 
 
+def _pain_after(entry: dict[str, Any], when: str) -> bool:
+    """Whether a check-in with moderate or severe pain came after a time."""
+    since = dt_util.parse_datetime(when)
+    return any(
+        item["pain"] not in EASED_PAIN and dt_util.parse_datetime(item["time"]) > since
+        for item in entry.get("checkins", [])
+    )
+
+
 def _local_time(value: str) -> str:
     return dt_util.as_local(dt_util.parse_datetime(value)).strftime("%H:%M")
 
 
 def summary(entry: dict[str, Any]) -> str:
     """A short, plain summary: severity, medications and aura end, in local
-    time. Never coordinates or snapshot values."""
+    time. Never coordinates, the city or snapshot values."""
     parts: list[str] = []
     severity = entry["fields"].get("headache_severity")
     if severity is not None:

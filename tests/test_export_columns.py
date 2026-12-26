@@ -137,6 +137,9 @@ PINNED_HEADER = [
     "pressure_where_you_are_change_12h source",
     "pressure_where_you_are_change_24h source",
     "pressure_where_you_are_change_48h source",
+    "city",
+    "state",
+    "country",
 ]
 
 

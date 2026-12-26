@@ -328,7 +328,7 @@ useful and less misleading.
    its onset gets none.
 2. **Export it.** The person's **Export to CSV** button (or the
    `export_csv` action) gives a spreadsheet with one row per attack: the
-   details you logged, then every measure at the onset with the source it
+   details you logged (and the city, if you turned that on), then every measure at the onset with the source it
    came from. Measures are metric, with the unit in the column name.
    Missing values are empty, with the reason in the matching source
    column; they are never 0.

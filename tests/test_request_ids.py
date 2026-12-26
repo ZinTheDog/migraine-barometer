@@ -64,6 +64,7 @@ SAVES = {
     "save": (["start"], {}),
     "discard": (["start"], {}),
     "conclude": (["start"], {}),
+    "reopen": (["start", "conclude"], {}),
     "check_in": (["start"], {"pain": "mild", "function": "slowed", "note": "made up"}),
     "add_entry": ([], {"onset": ago(days=3)}),
     "edit_entry": (["start"], {"notes": "made up"}),
@@ -104,7 +105,7 @@ async def test_the_answer_is_the_same_as_without_an_id(
     known = await act(hass, action, request_id=rid(), **data)
     if action in ("start", "add_entry"):
         await act(hass, "delete_entry", entry_id=known["entry_id"])
-    elif action in ("discard", "delete_entry", "save", "conclude"):
+    elif action in ("discard", "delete_entry", "save", "conclude", "reopen"):
         for item in list(entries(entry)):
             await act(hass, "delete_entry", entry_id=item["id"])
         data = await prepared(hass, entry, action)

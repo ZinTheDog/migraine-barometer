@@ -111,8 +111,8 @@ place and the people.
       retries after 10, 20 and 40 minutes, then hourly, until it's back (the
       "recovered" lines only show if you turn on info logging). While things
       work, each asks at most once an hour.
-- [ ] **Log a test attack** for one person, then **Discard** it. Discard
-      deletes it from storage.
+- [ ] **Log a test attack** for one person, then tap **Delete this log**.
+      That deletes it from storage.
 - [ ] **Export to CSV** once from the card's History in the app and download
       the file, to check exports work on your phone.
 - [ ] **Diagnostics.** Settings > Devices & services > Migraine Barometer >
@@ -141,8 +141,8 @@ place and the people.
        until then.
 
 Your logged attacks and settings are kept. After an update from 0.1, each
-person has **Learn from my log** turned on. To change it, open the person's
-three dots > **Reconfigure**.
+person has **Learn from my log** turned on. To change it, select the gear
+next to the person (**Reconfigure**) > **Change settings**.
 
 ## 7. Uninstall cleanly
 
@@ -151,7 +151,8 @@ three dots > **Reconfigure**.
        dashboard, delete the dashboard: Settings > Dashboards.
 2. [ ] **Export first** if you want to keep the history: Export to CSV for
        each person (or the `export_csv` action with nobody picked, for
-       everyone).
+       everyone). An administrator can [import](setup.md#importing-an-export)
+       those files again later.
 3. [ ] Settings > Devices & services > Migraine Barometer > three dots >
        **Delete**. This removes the place, the people, their devices and
        entities.
@@ -165,7 +166,8 @@ side effect, so these stay until you delete them yourself (with the same
 file-access app or SSH):
 
 - `config/.storage/migraine_barometer.<long ID>`: every logged attack for
-  that place (one file per place). Delete it to remove the history for
+  that place (one file per place), with the city of each attack if you
+  turned that on, and rounded coordinates for attacks away from home. Delete it to remove the history for
   good. Only do this with Home Assistant stopped or after the integration
   is removed.
 - `config/.storage/migraine_barometer.<long ID>.history`: the past weather
@@ -179,7 +181,9 @@ file-access app or SSH):
 **Removing one person** (instead of everything) removes their device and
 entities but keeps their saved attacks; exports for everyone list them as
 "(removed person)". Adding them again makes a new person who doesn't see
-the old entries.
+the old entries. An administrator can import a CSV export into the new
+person only if those old entries are no longer in the log, such as after a
+full reinstall.
 
 ## 8. Roll back
 

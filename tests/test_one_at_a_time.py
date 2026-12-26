@@ -59,7 +59,7 @@ async def refused(hass: HomeAssistant, action: str, *who: str, **data: Any) -> s
 
 
 async def saved(hass: HomeAssistant, *who: str, **data: Any) -> str:
-    """An attack after Done for now: not concluded."""
+    """A saved attack: not concluded."""
     entry_id = (await act(hass, "start", *who, **data))["entry_id"]
     await act(hass, "save", *who)
     return entry_id
@@ -108,6 +108,7 @@ async def test_headache_eased_stays_as_it_was(
     if source == "user":
         await act(hass, "update", end_time=frozen().isoformat() + "+00:00")
     else:
+        await act(hass, "update", headache_severity=6)
         await act(hass, "check_in", **CHECK_IN)
     await act(hass, "save")
     end = by_id(entry, old)["fields"]["end_time"]
@@ -162,7 +163,7 @@ async def test_a_repeat_concludes_and_starts_once(
     old = await saved(hass)
     frozen.tick(60)
     first = await act(hass, "start", request_id=rid(), request_entry=old)
-    # Done for now and another check-in later, the same start arrives again.
+    # Saved, and another check-in later, the same start arrives again.
     await act(hass, "save")
     before = copy.deepcopy(entries(entry))
     frozen.tick(60)

@@ -5,6 +5,59 @@ What changed for someone using Migraine Barometer, newest first.
 > Settings, entities and the dashboard can still change between 0.x
 > versions. Your logged attacks are kept.
 
+## 0.3.0
+A simpler Log card, attacks you can bring back from a CSV export, and the city
+of each attack.
+
+- **The Log card saves as you go.** **Done for now** is gone: it looked like a
+  save button, but everything was already saved. Each change now says
+  "✓ Saved" once Home Assistant has it, and you can close the card any time.
+  An attack in progress always shows its own screen, with no "Migraine in
+  progress" button in between.
+- **A new order on that screen:** medication, aura, how it's going, then the
+  ending. The step numbers are gone, because you can fill things in in any
+  order.
+- **Tidier check-ins:** each question's answers sit in an even row (two rows
+  on narrow screens), with the words centered. A picked answer is filled and outlined, without a tick, and
+  **Send** has its own green outline.
+- **Mistakes can be fixed in the card:** **Change start time**, **Delete this
+  log**, and **Reopen this log** for one you concluded too early (the newest
+  one, within 72 hours of its start). **History** and **This is a new
+  migraine** are on the attack's screen too, and History now lists the attack
+  in progress.
+- **Fixed: a pain-free check-in before the headache started was recorded as
+  Headache eased.** It now counts only once a headache was recorded. Times
+  already in your log aren't changed; if one is wrong, clear or change it in
+  History.
+- **If an automation uses "Attack in progress":** the sensor now stays on
+  until the log is concluded, because the card no longer turns it off at Done
+  for now. The `save` action still works as before; in Home Assistant it's now
+  named **Save attack**. See [docs/setup.md](docs/setup.md).
+- **Last attack**, **Days since last attack** and **Attacks in last 30 days**
+  now count an attack from its start, not only once its log is closed.
+- **For automations:** a new action, `reopen`.
+
+- **Import attacks** from a file made with **Export to CSV**, for example
+  after a reinstall: the gear next to the person (**Reconfigure**) > **Import
+  attacks**. Only administrators can. You see what it would add before
+  anything is saved. It only adds: attacks already in the log are never
+  changed. **Undo last import** takes it back.
+- **Save the city with each attack:** a new switch for each person, **off
+  unless you turn it on**. It saves the city, state and country when an attack
+  is started, from the Home Assistant app on their phone. Migraine Barometer
+  doesn't send them anywhere, and never saves the street or full address.
+- **Exports can now name the city.** The CSV has three new columns at the end:
+  `city`, `state` and `country`. They're empty unless you turn the switch on.
+  Exact coordinates are still never exported.
+- **More questions from the start:** Common triggers and Symptom detail are
+  now on when you add a person. People you've already added keep their
+  settings; to turn these on for them, use the gear next to the person >
+  **Change settings**. The card says so under More details. Tracking the
+  menstrual cycle is still off unless you turn it on.
+- **Reconfigure is now a menu.** The settings are under **Change settings**.
+- [docs/setup.md](docs/setup.md#the-city-of-each-attack) explains both, and
+  the README's Privacy section is updated.
+
 ## 0.2.1
 Small fixes to setup and the guides.
 

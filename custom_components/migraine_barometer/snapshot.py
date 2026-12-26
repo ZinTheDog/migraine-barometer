@@ -4,7 +4,9 @@ At home it holds the place device's values; while the person is
 travelling, their away readings instead. Each value is stored in metric
 (the entities' native units) with its source. A value with no number is
 stored as null with a reason, never as 0. Coordinates, rounded to 2
-decimals (about 1 km), are stored only while travelling.
+decimals (about 1 km), are stored only while travelling. The city, state
+and country are stored only for a person who turned that on, and only when
+the phone app's own answer is sure to be for where they are (city.py).
 
 Timing: the values are the current ones when the start action runs.
 When the onset is within the last hour, that's the onset. For an onset
@@ -143,4 +145,5 @@ def build_snapshot(
     }
     if travelling and who and who.spot is not None:
         snapshot["coordinates"] = {"latitude": who.spot[0], "longitude": who.spot[1]}
+    snapshot.update(person.city())
     return snapshot

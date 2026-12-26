@@ -2,7 +2,7 @@
 
 People share these files in public bug reports, so they hold only how the
 integration is set up and whether its sources work. Never: names, entity
-IDs (they often contain names), coordinates, the zone, or anything about
+IDs (they often contain names), coordinates, the zone, the city, or anything about
 logged attacks, not even how many. Each setting is reduced to its shape:
 whether it's set, how many sources it lists, or a plain number or switch.
 """

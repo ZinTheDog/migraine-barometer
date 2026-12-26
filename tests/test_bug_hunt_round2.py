@@ -122,6 +122,7 @@ def writes(entry_id: str) -> dict[str, dict[str, Any]]:
         "update": {**who, "headache_severity": 5},
         "save": who,
         "conclude": who,
+        "reopen": who,
         "discard": who,
         "check_in": {**who, "pain": "none", "function": "normal"},
         "add_dose": {**who, "name": "Fakeprofen"},

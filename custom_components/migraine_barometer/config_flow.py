@@ -6,18 +6,23 @@
 - Options flow (Configure on the place): change the sources later, and
   set the travel radius (shown in the instance's km or mi, stored in km).
 - Sub-entry flow (Add person / Reconfigure): the people in the place.
+  Reconfigure is a menu: change the settings, import attacks from a CSV
+  export (import_csv.py), or undo the last import. Home Assistant lets
+  only administrators start or continue any of these flows.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Final
 
 import voluptuous as vol
 
+from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.components.sensor import ATTR_STATE_CLASS, SensorDeviceClass
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryState,
     ConfigSubentry,
     ConfigFlow,
     ConfigFlowResult,
@@ -27,15 +32,18 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er, selector
-from homeassistant.util import slugify
+from homeassistant.util import dt as dt_util, slugify
 
+from . import import_csv
 from .checkins import (
     CONF_QUIET_END,
     CONF_QUIET_START,
     DEFAULT_QUIET_END,
     DEFAULT_QUIET_START,
 )
+from .city import CONF_SAVE_CITY, DEFAULT_SAVE_CITY
 from .const import (
     CONF_LEARN,
     CONF_LEARN_START,
@@ -69,7 +77,8 @@ from .lightning import (
     DEFAULT_WINDOW_HOURS,
     WINDOW_HOURS_RANGE,
 )
-from .log_fields import CONF_MEDICATIONS, GROUP_DEFAULTS, GROUPS, medication_list
+from .log import AttackLog
+from .log_fields import CONF_MEDICATIONS, GROUP_DEFAULTS, GROUPS, NEW_PERSON_GROUPS, medication_list
 from .measures import MEASURES, PRESSURE
 from .pressure_check import async_station_sensors
 from .units import DEFAULT_UNITS, FOLLOW_HA, UNIT_CHOICES
@@ -86,12 +95,15 @@ PERSON_SCHEMA = vol.Schema(
         vol.Optional(CONF_DEVICE_TRACKER): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="device_tracker")
         ),
+        # The city, state and country in each attack's log (city.py): off
+        # unless the person turns it on.
+        vol.Optional(CONF_SAVE_CITY, default=DEFAULT_SAVE_CITY): selector.BooleanSelector(),
         # Logging: the medication list, and which field groups to record
         # (Core is always on). Menstrual tracking is asked as "Track
         # menstrual cycle?", never as sex or gender; it's off by default.
         vol.Optional(CONF_MEDICATIONS): selector.TextSelector(),
         **{
-            vol.Optional(group, default=GROUP_DEFAULTS[group]): selector.BooleanSelector()
+            vol.Optional(group, default=NEW_PERSON_GROUPS[group]): selector.BooleanSelector()
             for group in GROUPS
         },
         # Quiet hours: a check-in due inside them waits until
@@ -121,6 +133,17 @@ PERSON_SCHEMA = vol.Schema(
         ),
     }
 )
+
+CONF_FILE: Final = "file"
+CONF_FROM: Final = "import_from"
+IMPORT_FILE_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_FILE): selector.FileSelector(
+            selector.FileSelectorConfig(accept=".csv,text/csv")
+        )
+    }
+)
+
 
 def _own_entities(hass: HomeAssistant) -> list[str]:
     """Every entity this integration created (any place), so no picker can
@@ -476,7 +499,15 @@ class OptionsFlowHandler(OptionsFlow):
 
 
 class PersonFlowHandler(ConfigSubentryFlow):
-    """Add a person to a place, or reconfigure one."""
+    """Add a person to a place, or reconfigure one: their settings, and
+    importing attacks into their log."""
+
+    def __init__(self) -> None:
+        """Start with no file."""
+        # What the picked file holds, in memory until this flow ends.
+        self._file: import_csv.CsvFile | None = None
+        self._from = ""
+        self._undo_id = ""
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -487,10 +518,162 @@ class PersonFlowHandler(ConfigSubentryFlow):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Reconfigure a person: name and who to follow."""
-        return await self._async_person_form(
-            "reconfigure", user_input, self._get_reconfigure_subentry()
+        """What to do for this person."""
+        options = ["settings", "import_file"]
+        if (log := self._log()) is not None and log.last_import(self._person.subentry_id):
+            options.append("undo_import")
+        return self.async_show_menu(
+            step_id="reconfigure",
+            menu_options=options,
+            description_placeholders={"person": import_csv.shown_name(self._person.title)},
         )
+
+    async def async_step_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Change a person: name, who to follow, and what to log."""
+        return await self._async_person_form("settings", user_input, self._person)
+
+    @property
+    def _person(self) -> ConfigSubentry:
+        return self._get_reconfigure_subentry()
+
+    def _log(self) -> AttackLog | None:
+        """The place's log as it is now (a reload makes a new one)."""
+        entry = self._get_entry()
+        if entry.state is not ConfigEntryState.LOADED:
+            return None
+        return entry.runtime_data.log
+
+    async def async_step_import_file(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Import, step 1: pick the file. Nothing is saved yet."""
+        errors: dict[str, str] = {}
+        if self._log() is None:
+            return self.async_abort(reason="not_loaded")
+        if user_input is not None:
+            try:
+                self._file = await self.hass.async_add_executor_job(
+                    _read_upload, self.hass, user_input[CONF_FILE]
+                )
+            except import_csv.CsvError as err:
+                errors["base"] = err.key
+            else:
+                return await self.async_step_import_person()
+        return self.async_show_form(
+            step_id="import_file",
+            data_schema=IMPORT_FILE_SCHEMA,
+            errors=errors,
+            description_placeholders={"person": import_csv.shown_name(self._person.title)},
+        )
+
+    async def async_step_import_person(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Step 2, for a file with several people: whose attacks. A matching
+        name is only picked in advance."""
+        assert self._file is not None
+        people = self._file.people()
+        names = list(people)
+        if len(names) <= 1:
+            self._from = names[0] if names else ""
+            return await self.async_step_import_preview()
+        if user_input is not None:
+            self._from = names[int(user_input[CONF_FROM])]
+            return await self.async_step_import_preview()
+        title = self._person.title.casefold()
+        match = next((i for i, name in enumerate(names) if name.casefold() == title), None)
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_FROM): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(
+                                value=str(index), label=f"{name} ({people[name]})"
+                            )
+                            for index, name in enumerate(names)
+                        ],
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="import_person",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, {} if match is None else {CONF_FROM: str(match)}
+            ),
+            description_placeholders={"person": import_csv.shown_name(self._person.title)},
+        )
+
+    async def async_step_import_preview(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Step 3: what would happen; Submit adds the attacks."""
+        assert self._file is not None
+        person = self._person
+        if (log := self._log()) is None:
+            return self.async_abort(reason="not_loaded")
+        # Worked out again when saving: the log may have changed since the
+        # preview. Nothing is waited for between this and adding them.
+        plan = import_csv.make_plan(
+            self._file, self._from, person.subentry_id, log.entries
+        )
+        if not plan.add:
+            return self.async_abort(
+                reason="import_nothing",
+                description_placeholders={
+                    "summary": import_csv.preview(plan, self._from, person.title)
+                },
+            )
+        if user_input is None:
+            return self.async_show_form(
+                step_id="import_preview",
+                data_schema=vol.Schema({}),
+                description_placeholders={
+                    "summary": import_csv.preview(plan, self._from, person.title)
+                },
+            )
+        try:
+            await log.async_import(person.subentry_id, [row.entry for row in plan.add])
+        except HomeAssistantError:
+            return self.async_abort(reason="import_not_saved")
+        return self.async_abort(
+            reason="import_done",
+            description_placeholders={"summary": import_csv.result(plan, person.title)},
+        )
+
+    async def async_step_undo_import(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Undo last import: say what it would remove, then do it."""
+        person = self._person
+        if (log := self._log()) is None:
+            return self.async_abort(reason="not_loaded")
+        last = log.last_import(person.subentry_id)
+        if last is None or (user_input is not None and last.import_id != self._undo_id):
+            return self.async_abort(reason="import_changed")
+        placeholders = {
+            "person": import_csv.shown_name(person.title),
+            "when": dt_util.as_local(
+                dt_util.parse_datetime(last.at, raise_on_error=True)
+            ).strftime("%Y-%m-%d %H:%M"),
+            "count": str(len(last.remove)),
+            "edited": str(last.edited),
+        }
+        if user_input is None:
+            self._undo_id = last.import_id
+            return self.async_show_form(
+                step_id="undo_import",
+                data_schema=vol.Schema({}),
+                description_placeholders=placeholders,
+            )
+        try:
+            await log.async_undo_import(person.subentry_id, last.import_id)
+        except HomeAssistantError:
+            return self.async_abort(reason="undo_not_saved")
+        return self.async_abort(reason="undo_done", description_placeholders=placeholders)
 
     async def _async_person_form(
         self,
@@ -518,11 +701,12 @@ class PersonFlowHandler(ConfigSubentryFlow):
                 errors["base"] = "one_tracker"
             else:
                 data: dict[str, Any] = {CONF_NAME: name}
+                data[CONF_SAVE_CITY] = bool(user_input.get(CONF_SAVE_CITY, DEFAULT_SAVE_CITY))
                 medications = ", ".join(medication_list(user_input))
                 if medications:
                     data[CONF_MEDICATIONS] = medications
                 for group in GROUPS:
-                    data[group] = bool(user_input.get(group, GROUP_DEFAULTS[group]))
+                    data[group] = bool(user_input[group])  # the form fills in its default
                 data[CONF_QUIET_START] = user_input.get(CONF_QUIET_START, DEFAULT_QUIET_START)
                 data[CONF_QUIET_END] = user_input.get(CONF_QUIET_END, DEFAULT_QUIET_END)
                 data[CONF_LEARN] = bool(user_input.get(CONF_LEARN, DEFAULT_LEARN))
@@ -555,6 +739,7 @@ class PersonFlowHandler(ConfigSubentryFlow):
         suggested = user_input if user_input is not None else (
             {
                 **GROUP_DEFAULTS,
+                CONF_SAVE_CITY: DEFAULT_SAVE_CITY,
                 CONF_QUIET_START: DEFAULT_QUIET_START,
                 CONF_QUIET_END: DEFAULT_QUIET_END,
                 CONF_LEARN: DEFAULT_LEARN,
@@ -567,6 +752,36 @@ class PersonFlowHandler(ConfigSubentryFlow):
         )
         return self.async_show_form(
             step_id=step_id,
-            data_schema=self.add_suggested_values_to_schema(PERSON_SCHEMA, suggested),
+            data_schema=self.add_suggested_values_to_schema(
+                _person_schema(existing), suggested
+            ),
             errors=errors,
         )
+
+
+def _person_schema(existing: ConfigSubentry | None) -> vol.Schema:
+    """The person form. For someone already set up, a question group left out
+    keeps their own setting: the defaults are only for new people."""
+    if existing is None:
+        return PERSON_SCHEMA
+    groups = {**GROUP_DEFAULTS, **existing.data}
+    return vol.Schema(
+        {
+            vol.Optional(key.schema, default=groups[key.schema])
+            if key.schema in GROUPS
+            else key: value
+            for key, value in PERSON_SCHEMA.schema.items()
+        }
+    )
+
+
+def _read_upload(hass: HomeAssistant, file_id: str) -> import_csv.CsvFile:
+    """Read the uploaded file. Home Assistant deletes it straight after."""
+    try:
+        with process_uploaded_file(hass, file_id) as path:
+            if path.stat().st_size > import_csv.MAX_BYTES:
+                raise import_csv.CsvError("import_too_big")
+            data = path.read_bytes()
+    except (ValueError, OSError) as err:
+        raise import_csv.CsvError("import_no_file") from err
+    return import_csv.read_csv(data)

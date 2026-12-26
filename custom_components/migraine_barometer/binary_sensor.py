@@ -72,7 +72,7 @@ class AttackInProgressSensor(LogEntity, BinarySensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """The open entry's ID, times and summary, for automations and the
-        dashboard. Never coordinates or snapshot values."""
+        dashboard. Never coordinates, the city or snapshot values."""
         entry = self._log.open_entry(self._person)
         if entry is None:
             return dict.fromkeys(("entry_id", "onset", "end_time", "summary"))

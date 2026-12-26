@@ -503,6 +503,16 @@ conclude:
     entity:
       integration: migraine_barometer
       domain: binary_sensor
+reopen:
+  target:
+    entity:
+      integration: migraine_barometer
+      domain: binary_sensor
+  fields:
+    entry_id:
+      selector:
+        text:
+
 check_in:
   target:
     entity:

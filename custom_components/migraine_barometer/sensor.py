@@ -783,7 +783,7 @@ class PersonLocationSensor(CoordinatorEntity[PersonCoordinator], SensorEntity):
 
 
 class LastAttackSensor(LogEntity, SensorEntity):
-    """Onset of the person's last saved attack (unknown before the first)."""
+    """Onset of the person's last attack, also one in progress (unknown before the first)."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
@@ -793,7 +793,7 @@ class LastAttackSensor(LogEntity, SensorEntity):
 
 
 class DaysSinceLastAttackSensor(LogEntity, SensorEntity):
-    """Calendar days since the last saved attack (unknown before the first)."""
+    """Calendar days since the last attack (unknown before the first)."""
 
     _attr_native_unit_of_measurement = UnitOfTime.DAYS
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -804,7 +804,7 @@ class DaysSinceLastAttackSensor(LogEntity, SensorEntity):
 
 
 class RecentAttacksSensor(LogEntity, SensorEntity):
-    """Saved attacks with an onset in the last 30 days."""
+    """Attacks with an onset in the last 30 days."""
 
     _attr_state_class = SensorStateClass.MEASUREMENT
 

@@ -360,6 +360,7 @@
             "name": "Name",
             "person_entity": "Person to follow (recommended)",
             "device_tracker": "Or a device tracker to follow",
+            "save_city": "Save the city with each attack",
             "medications": "Medication list",
             "basics": "Basics",
             "common_triggers": "Common triggers",
@@ -375,6 +376,7 @@
             "name": "Must be different from the other people in this place, for example \"Alex\".",
             "person_entity": "Migraine Barometer follows every tracker this person uses. If one of them would mislead it, such as a work phone left at the office, remove it from the person in Home Assistant, or pick a single device tracker below instead.",
             "device_tracker": "Use this only if there is no person entity. Leave both empty and this person is always treated as being at the place.",
+            "save_city": "Off unless you turn it on. When an attack is started, this saves the city, state and country this person is in at that moment. They're kept in the attack's log on your Home Assistant and written to CSV exports. Like the rest of the log, everyone with a normal sign-in to your Home Assistant can export them. The street, postal code and full address are never saved, and Migraine Barometer doesn't send the city anywhere. It comes from the Home Assistant phone app's Geocoded Location sensor, which must be on, on the phone this person is followed by. If that sensor is missing, too old or from somewhere else, nothing is saved. Turning this off later stops it for new attacks; cities already saved stay in the log.",
             "medications": "Optional. The medications you might log, separated by commas, for example \"Sumatriptan, Excedrin\". You can still log one that isn't on the list.",
             "basics": "Side of vision affected by aura, headache severity (0-10), nausea, hours of sleep, last meal time, stress (0-10) and notes. The onset, medication, aura end and when the headache eased are always recorded.",
             "common_triggers": "Yes or no for alcohol, bright light, strong smells, skipped caffeine, screen time and dehydration.",
@@ -387,12 +389,13 @@
             "learn_strength": "Subtle (default): each sign can count up to a quarter more or less. Moderate: up to half more or less."
           }
         },
-        "reconfigure": {
+        "settings": {
           "title": "Change this person",
           "data": {
             "name": "Name",
             "person_entity": "Person to follow (recommended)",
             "device_tracker": "Or a device tracker to follow",
+            "save_city": "Save the city with each attack",
             "medications": "Medication list",
             "basics": "Basics",
             "common_triggers": "Common triggers",
@@ -408,6 +411,7 @@
             "name": "Must be different from the other people in this place, for example \"Alex\".",
             "person_entity": "Migraine Barometer follows every tracker this person uses. If one of them would mislead it, such as a work phone left at the office, remove it from the person in Home Assistant, or pick a single device tracker below instead.",
             "device_tracker": "Use this only if there is no person entity. Leave both empty and this person is always treated as being at the place.",
+            "save_city": "Off unless you turn it on. When an attack is started, this saves the city, state and country this person is in at that moment. They're kept in the attack's log on your Home Assistant and written to CSV exports. Like the rest of the log, everyone with a normal sign-in to your Home Assistant can export them. The street, postal code and full address are never saved, and Migraine Barometer doesn't send the city anywhere. It comes from the Home Assistant phone app's Geocoded Location sensor, which must be on, on the phone this person is followed by. If that sensor is missing, too old or from somewhere else, nothing is saved. Turning this off later stops it for new attacks; cities already saved stay in the log.",
             "medications": "Optional. The medications you might log, separated by commas, for example \"Sumatriptan, Excedrin\". You can still log one that isn't on the list.",
             "basics": "Side of vision affected by aura, headache severity (0-10), nausea, hours of sleep, last meal time, stress (0-10) and notes. The onset, medication, aura end and when the headache eased are always recorded.",
             "common_triggers": "Yes or no for alcohol, bright light, strong smells, skipped caffeine, screen time and dehydration.",
@@ -420,15 +424,65 @@
             "learn_strength": "Subtle (default): each sign can count up to a quarter more or less. Moderate: up to half more or less."
           },
           "description": "Home readings are used for this person unless their tracker shows them outside the place's home area (set under Configure). Then their device shows weather and air quality readings for where they are, from public online data rounded to about 1 km. With no tracker, they're treated as at home. If the tracker goes silent, they're treated as at home too, unless they were already outside the home area: then they stay away until it reports again. Migraine Barometer only reads what Home Assistant already knows; it never asks the phone or tracker for its location."
+        },
+        "reconfigure": {
+          "title": "Change this person",
+          "description": "What would you like to do?",
+          "menu_options": {
+            "settings": "Change settings",
+            "import_file": "Import attacks",
+            "undo_import": "Undo last import"
+          }
+        },
+        "import_file": {
+          "title": "Import attacks",
+          "description": "This adds attacks to {person}'s log from a file made with **Export to CSV**, for example after a reinstall. You'll see what it would add before anything is saved.\n\nIt only adds: attacks already in the log are never changed or removed. It can't read logs from other apps or spreadsheets you made yourself.",
+          "data": {
+            "file": "CSV file"
+          },
+          "data_description": {
+            "file": "The file is read on your Home Assistant and isn't sent anywhere else. The uploaded copy is deleted straight after it's read."
+          }
+        },
+        "import_person": {
+          "title": "Whose attacks?",
+          "description": "The file holds attacks of more than one person. Pick the one whose attacks should be added to {person}'s log.",
+          "data": {
+            "import_from": "Name in the file (number of attacks)"
+          },
+          "data_description": {
+            "import_from": "\"(removed person)\" is anyone who had been removed when the file was made, so it can be more than one person."
+          }
+        },
+        "import_preview": {
+          "title": "Check before importing",
+          "description": "{summary}\n\n**Nothing is saved until you select Submit.** Good to know:\n- Attacks you deleted after making this file will come back.\n- The attack counts, the calendar and the days since the last attack will change.\n- If Learn from my log is on, the forecast score can change straight away. It compares each attack with the weather at your current home, so attacks from when you lived somewhere else can mislead it.\n- You can take it back later with **Undo last import**."
+        },
+        "undo_import": {
+          "title": "Undo last import",
+          "description": "The import of {when} into {person}'s log. This removes {count} of its attacks from the log for good.\n\nChanged since the import, so they stay: {edited}. Attacks you logged yourself aren't touched."
         }
       },
       "error": {
         "invalid_name": "Enter a name with at least one letter or number.",
         "name_taken": "Someone in this place already has this name.",
-        "one_tracker": "Pick a person or a device tracker, not both."
+        "one_tracker": "Pick a person or a device tracker, not both.",
+        "import_no_file": "The file didn't arrive. Pick it again.",
+        "import_too_big": "This file is larger than 5 MB, which is more than can be imported. Nothing was imported.",
+        "import_not_csv": "This can't be read as a CSV file. If you saved it again in a spreadsheet, choose the format \"CSV UTF-8\", or use the original file. Nothing was imported.",
+        "import_not_ours": "This isn't a file made with Export to CSV, or its column names were changed. Nothing was imported.",
+        "import_too_many": "This file has more than 10,000 attacks, which is more than can be imported at once. Nothing was imported.",
+        "import_empty": "There are no attacks in this file."
       },
       "abort": {
-        "reconfigure_successful": "Saved."
+        "reconfigure_successful": "Saved.",
+        "not_loaded": "Migraine Barometer isn't running right now, so its log can't be changed. Check it under Settings > Devices & services.",
+        "import_nothing": "There's nothing to add, so nothing was changed.\n\n{summary}",
+        "import_done": "{summary}\n\nTo take it back, open Reconfigure again and choose Undo last import.",
+        "import_not_saved": "The attacks couldn't be saved to disk, so none were imported. The log is as it was. Check Home Assistant's free disk space and its logs, then try again.",
+        "import_changed": "The log has changed since this screen was opened, or there's no import left to undo. Nothing was removed.",
+        "undo_done": "Removed {count} imported attacks from {person}'s log. Changed since the import, so kept: {edited}.",
+        "undo_not_saved": "The change couldn't be saved to disk, so the imported attacks are still in the log. Check Home Assistant's free disk space and its logs, then try again."
       }
     }
   },
@@ -556,7 +610,7 @@
   "services": {
     "start": {
       "name": "Start attack",
-      "description": "Opens a new entry for a person and records the conditions at onset. Each person has at most one migraine in progress: a saved one that isn't concluded yet is concluded (and kept), and an open one has to be saved or discarded first. Target the person's \"Attack in progress\" entity.",
+      "description": "Opens a new entry for a person and records the conditions at onset. Each person has at most one migraine in progress: a saved one that isn't concluded yet is concluded (and kept), and an open one has to be concluded, saved or discarded first. Target the person's \"Attack in progress\" entity.",
       "fields": {
         "onset": {
           "name": "Onset",
@@ -689,8 +743,8 @@
       }
     },
     "save": {
-      "name": "Done for now",
-      "description": "Saves the open entry without ending the log: check-ins and doses can still be added until it's concluded. Target the person's \"Attack in progress\" entity."
+      "name": "Save attack",
+      "description": "Changes the open entry to a saved one without ending the log: check-ins and doses can still be added until it's concluded. The card doesn't need this, because everything saves as you go. It turns off \"Attack in progress\" early, for automations that use it. Target the person's \"Attack in progress\" entity."
     },
     "discard": {
       "name": "Discard attack",
@@ -960,7 +1014,7 @@
     },
     "export_csv": {
       "name": "Export to CSV",
-      "description": "Writes entries to a CSV file in Home Assistant's media folder (migraine_barometer/exports), never to a public web folder. Leave People empty for everyone.",
+      "description": "Writes entries to a CSV file in Home Assistant's media folder (migraine_barometer/exports), never to a public web folder. The file holds everything logged, including the city, state and country of attacks where that was saved, but never coordinates. Leave People empty for everyone.",
       "fields": {
         "people": {
           "name": "People",
@@ -979,6 +1033,16 @@
     "conclude": {
       "name": "Conclude migraine log",
       "description": "Ends the log of the person's migraine in progress (an open one is saved too). No more check-ins are asked for. Every entry is concluded by itself 72 hours after its onset. Target the person's \"Attack in progress\" entity."
+    },
+    "reopen": {
+      "name": "Reopen migraine log",
+      "description": "Takes back a conclusion, with everything recorded in the log kept. Only for the person's newest log, within 72 hours of its onset, and only while no other migraine is in progress. Target the person's \"Attack in progress\" entity.",
+      "fields": {
+        "entry_id": {
+          "name": "Entry ID",
+          "description": "The log to reopen. It has to be the person's newest. Leave empty for the newest."
+        }
+      }
     },
     "check_in": {
       "name": "Check in",
@@ -1032,7 +1096,7 @@
       "message": "This person's place isn't loaded right now. Check Settings > Devices & services."
     },
     "already_open": {
-      "message": "This person already has an attack log open. Tap Done for now or Discard first."
+      "message": "This person already has a migraine in progress. Conclude or delete that log first."
     },
     "no_open_entry": {
       "message": "This person has no attack in progress. Start one first."
@@ -1088,6 +1152,21 @@
     "no_current_entry": {
       "message": "This person has no migraine log that's still going. Start one first."
     },
+    "nothing_to_reopen": {
+      "message": "This person has no migraine log to reopen."
+    },
+    "reopen_not_concluded": {
+      "message": "This migraine log is still in progress."
+    },
+    "reopen_in_progress": {
+      "message": "This person has another migraine in progress. Conclude or delete that log first."
+    },
+    "reopen_not_newest": {
+      "message": "Only the newest migraine log can be reopened."
+    },
+    "reopen_too_late": {
+      "message": "A migraine log can only be reopened within {hours} hours of its onset."
+    },
     "nothing_to_conclude": {
       "message": "This person has no migraine log left to conclude."
     },
@@ -1096,6 +1175,15 @@
     },
     "end_time_source_without_time": {
       "message": "Give a Headache eased time, or choose Slept it off."
+    },
+    "import_not_saved": {
+      "message": "The attacks couldn't be saved to disk, so none were imported. The log is as it was. Check Home Assistant's free disk space and its logs, then try again."
+    },
+    "undo_not_saved": {
+      "message": "The change couldn't be saved to disk, so the imported attacks are still in the log. Check Home Assistant's free disk space and its logs, then try again."
+    },
+    "import_changed": {
+      "message": "The log has changed since this screen was opened, or there's no import left to undo. Nothing was removed."
     }
   }
 }

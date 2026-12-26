@@ -85,6 +85,9 @@
     "conclude": {
       "service": "mdi:flag-checkered"
     },
+    "reopen": {
+      "service": "mdi:restore"
+    },
     "check_in": {
       "service": "mdi:clipboard-pulse-outline"
     },

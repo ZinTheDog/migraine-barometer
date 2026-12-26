@@ -35,10 +35,20 @@ GROUP_LABELS: Final = {
     GROUP_SYMPTOMS: "Symptom detail",
     GROUP_MENSTRUAL: "Menstrual cycle",
 }
+# For someone whose settings don't say (stored before a group existed).
 GROUP_DEFAULTS: Final = {
     GROUP_BASICS: True,
     GROUP_TRIGGERS: False,
     GROUP_SYMPTOMS: False,
+    GROUP_MENSTRUAL: False,
+}
+# What a new person starts with: every group but the menstrual cycle, which
+# is only ever opt-in. The questions are optional and folded away, and one
+# nobody knew about can't be answered weeks later.
+NEW_PERSON_GROUPS: Final = {
+    GROUP_BASICS: True,
+    GROUP_TRIGGERS: True,
+    GROUP_SYMPTOMS: True,
     GROUP_MENSTRUAL: False,
 }
 

@@ -10,7 +10,9 @@ Columns are stable: new ones are only ever added at the end, never
 renamed or reordered (COLUMNS below). Times are local,
 ISO 8601 with the UTC offset. Snapshot values are metric, with the unit
 in the header. Coordinates are never exported, even for entries made
-while travelling.
+while travelling. The city, state and country are, for attacks that have
+them: those started while the person's "Save the city with each attack"
+was on (city.py).
 
 Free text (TEXT_COLUMNS) that a spreadsheet would run as a formula gets a
 leading apostrophe, so it opens as text. Numbers are never changed.
@@ -29,6 +31,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util, slugify
 
+from .city import CITY_KEYS
 from .const import DOMAIN
 from .log import local_iso, summary
 from .log_fields import FIELDS, TIME
@@ -171,6 +174,10 @@ COLUMNS: Final = (
     "pressure_where_you_are_change_12h source",
     "pressure_where_you_are_change_24h source",
     "pressure_where_you_are_change_48h source",
+    # 0.3: where the attack started, if the person saves it (city.py).
+    "city",
+    "state",
+    "country",
 )
 # Header of each snapshot value's column, by its key in the stored
 # snapshot: the key and the unit it's stored in (always metric). Its
@@ -215,7 +222,8 @@ VALUE_HEADERS: Final = {
 
 
 # The columns that can hold text someone typed, here or elsewhere in Home
-# Assistant (a zone's or a sensor's name). Everything else is an ID, a
+# Assistant (a zone's or a sensor's name), or a name
+# from the phone (the city). Everything else is an ID, a
 # time, a number, yes/no, a choice from a fixed list or JSON.
 # tests/test_bug_hunt_fixes.py fails if a new column is on neither side.
 TEXT_COLUMNS: Final = frozenset(
@@ -226,6 +234,7 @@ TEXT_COLUMNS: Final = frozenset(
         "summary",
         "snapshot_reason",
         "location",
+        *CITY_KEYS,
         *(f"{key} source" for key in VALUE_HEADERS),
     }
 )
@@ -306,6 +315,7 @@ def _row(entry: dict[str, Any], names: dict[str, str]) -> list[str]:
         "location_assumed": _cell(snap.get("location_assumed")),
         "travelling": _cell(snap.get("travelling")),
         "distance_km": _cell(snap.get("distance_km")),
+        **{key: _cell(snap.get(key)) for key in CITY_KEYS},
     }
     for field in FIELDS:
         value = entry["fields"].get(field.key)

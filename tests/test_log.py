@@ -391,7 +391,7 @@ async def test_older_storage_goes_through_the_migration_hook(
 # --- Counters ------------------------------------------------------------------
 
 
-async def test_counters_come_from_saved_entries(
+async def test_counters_count_an_attack_from_its_start(
     hass: HomeAssistant, frozen, mock_open_meteo
 ) -> None:
     await place_with_alex(hass)
@@ -401,7 +401,12 @@ async def test_counters_come_from_saved_entries(
     for days_ago in (40, 10, 2):
         await act(hass, "start", onset=(NOW - timedelta(days=days_ago)).isoformat())
         await act(hass, "save")
-    await act(hass, "start")  # open: not counted until saved
+    # One in progress counts from its start; deleted, it never happened.
+    await act(hass, "start")
+    assert hass.states.get("sensor.alex_attacks_in_last_30_days").state == "3"
+    assert hass.states.get("sensor.alex_days_since_last_attack").state == "0"
+    assert dt_util.parse_datetime(hass.states.get("sensor.alex_last_attack").state) == NOW
+    await act(hass, "discard")
 
     assert hass.states.get("sensor.alex_attacks_in_last_30_days").state == "2"
     assert hass.states.get("sensor.alex_days_since_last_attack").state == "2"

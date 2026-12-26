@@ -59,6 +59,9 @@ KIND_MANUAL: Final = "manual"
 KINDS: Final = (KIND_TWO_HOUR, KIND_AFTER_DOSE, KIND_NEXT_DAY, KIND_MANUAL)
 PAIN: Final = ("none", "mild", "moderate", "severe")
 EASED_PAIN: Final = ("none", "mild")
+# An entry's key for when its severity became 1 or more (UTC, ISO 8601).
+# Not a field: it isn't shown or exported.
+SEVERITY_NOTED: Final = "severity_noted_at"
 FUNCTION: Final = ("normal", "slowed", "lie_down")
 BACK_TO_NORMAL: Final = ("yes", "mostly", "not_yet")
 NOTE_MAX_LENGTH: Final = 500
@@ -199,14 +202,42 @@ def auto_conclude_at(entry: dict[str, Any]) -> datetime:
 def eased_from_checkins(entry: dict[str, Any]) -> str | None:
     """Headache eased, from check-ins: the first check-in with pain none or
     mild after the last one with moderate or severe pain (a recurrence
-    starts it again). None if there's no such check-in."""
+    starts it again). None if there's no such check-in.
+
+    A headache can only ease once there was one, and the aura often comes
+    first. So a check-in counts only if a headache was recorded by then (a
+    check-in with moderate or severe pain, or a severity of 1 or more), and
+    not if the aura was still going (it's before a recorded aura end).
+    """
+    known = _headache_from(entry)
+    aura_end = _parse(entry["aura_end"]) if entry.get("aura_end") else None
     eased: str | None = None
-    for item in sorted(entry.get("checkins", []), key=lambda c: c["time"]):
-        if item["pain"] in EASED_PAIN:
-            eased = eased or item["time"]
-        else:
+    for item in sorted(entry.get("checkins", []), key=lambda c: _parse(c["time"])):
+        when = _parse(item["time"])
+        if item["pain"] not in EASED_PAIN:
+            known = min(known or when, when)
             eased = None
+        elif known and known <= when and not (aura_end and when < aura_end):
+            eased = eased or item["time"]
     return eased
+
+
+def _headache_from(entry: dict[str, Any]) -> datetime | None:
+    """When a severity of 1 or more was first recorded, or None if it
+    wasn't. An entry that doesn't say when (from before 0.3, imported, or
+    added with its severity) counts from its onset."""
+    if not entry["fields"].get("headache_severity"):
+        return None
+    return _parse(entry.get(SEVERITY_NOTED) or entry["onset"])
+
+
+def note_severity(entry: dict[str, Any], before: Any, now: datetime) -> None:
+    """Remember when a headache's severity was first recorded, after a
+    change to the fields. before: the severity until then."""
+    if not entry["fields"].get("headache_severity"):
+        entry.pop(SEVERITY_NOTED, None)
+    elif not before:
+        entry[SEVERITY_NOTED] = now.isoformat()
 
 
 class CheckInScheduler:

@@ -3,7 +3,7 @@
 A one-way view of the integration's own storage (the master copy):
 entries are changed with the actions, never by editing calendar events,
 so no create, update or delete features are offered. Events never hold
-coordinates or snapshot values.
+coordinates, the city or snapshot values.
 """
 
 from __future__ import annotations
