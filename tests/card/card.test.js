@@ -505,23 +505,25 @@ test("the card no longer pins its message over the controls", () => {
   assert.ok(!/position:\s*(sticky|fixed|absolute)/.test(css));
 });
 
-function exportCard(sensorAttrs, pressed = null) {
-  return Object.assign(Object.create(proto), {
-    _history: { export: pressed },
-    _entities: { byKey: { last_export: "sensor.alex_last_export" } },
-    _hass: { states: { "sensor.alex_last_export": { state: "2026-12-10T10:00:00+00:00", attributes: sensorAttrs } } },
-    _renderAt() {},
-  });
-}
-
-test("after a reload, the Download link comes back from the Last export sensor", () => {
+test("the Download link comes only from the card's own export, never from a sensor", () => {
   const now = new Date("2026-12-10T10:02:00Z");
   const live = { url: "/api/migraine_barometer/export/x?authSig=y", link_expires: "2026-12-10T10:05:00+00:00", rows: 3, file: "a.csv" };
+  const renders = [];
+  const exportCard = (pressed) => Object.assign(Object.create(proto), {
+    _history: { export: pressed },
+    _entities: { byKey: { last_export: "sensor.alex_last_export" } },
+    _hass: { states: { "sensor.alex_last_export": { state: "2026-12-10T10:00:00+00:00", attributes: live } } },
+    _renderAt(when) { renders.push(when.toISOString()); },
+  });
+  assert.equal(proto._exportInfo.call(exportCard(null), now), null, "a sensor's link is ignored");
   assert.equal(proto._exportInfo.call(exportCard(live), now).url, live.url);
-  // Expired, or the sensor has no link: no download button.
-  const later = new Date("2026-12-10T10:06:00Z");
-  assert.equal(proto._exportInfo.call(exportCard(live), later), null);
-  assert.equal(proto._exportInfo.call(exportCard({ url: null, link_expires: null }), now), null);
+  assert.deepEqual(renders, ["2026-12-10T10:05:00.000Z"], "drawn again when it expires");
+  // Expired: still known, so the card says "Link expired", with no new redraw.
+  assert.equal(proto._exportInfo.call(exportCard(live), new Date("2026-12-10T10:06:00Z")), live);
+  assert.equal(renders.length, 1);
+  assert.ok(!SOURCE.includes("last_export"), "the card doesn't read Last export");
+  assert.ok(SOURCE.includes("Anyone with this link can download the file until it expires"));
+  assert.ok(!/works only for you/i.test(SOURCE));
 });
 
 test("a new card picks the first person in the integration's own order", async () => {
@@ -1493,12 +1495,12 @@ test("the conclude offer shows only for pain None and function Normal", () => {
   assert.equal(offerFor({ kind: "two_hour", due: { kind: "two_hour", entry_id: "e0", due_at: "2026-03-01T10:00:00Z" } }), false, "different logs");
 });
 
-test("the offer sits below Send and Cancel, as an ordinary full-width button", () => {
+test("the offer sits below Send and Cancel, full width, and takes the green outline from Send", () => {
   const { fake } = offerCard();
   const html = proto._renderCheckIn.call(fake, "manual");
   assert.ok(html.indexOf('data-action="check-in-cancel"') < html.indexOf('id="ci-offer"'));
-  assert.match(html, /<p>Would you like to conclude this migraine log\?<\/p>\s*<button class="block" data-action="check-in-conclude" >Send and conclude<\/button>/);
-  assert.match(html, /<button class="go" data-action="check-in-send" >Send<\/button>/);
+  assert.match(html, /<p>Would you like to conclude this migraine log\?<\/p>\s*<button class="block go" data-action="check-in-conclude" >Send and conclude<\/button>/);
+  assert.match(html, /<button class="" data-action="check-in-send" >Send<\/button>/);
   assert.match(SOURCE, /button\.block \{ width: 100%; \}/);
 });
 
@@ -1513,6 +1515,18 @@ test("next-day: the offer waits for 'back to normal', and goes for 'Not yet'", (
   assert.match(render("yes"), /data-action="check-in-conclude" >/);
   assert.match(render("mostly"), /data-action="check-in-conclude" >/);
   assert.ok(!render("not_yet").includes("check-in-conclude"));
+  // The green outline is on Send until Send and conclude can be used.
+  for (const [back, green] of [["", "send"], ["yes", "conclude"], ["mostly", "conclude"], ["not_yet", "send"]]) {
+    const go = [...render(back).matchAll(/class="(?:block )?go" data-action="check-in-(\w+)"/g)].map((m) => m[1]);
+    assert.deepEqual(go, [green], `back: ${back || "not picked"}`);
+  }
+});
+
+test("a check-in with no offer to conclude keeps the green outline on Send", () => {
+  const { fake } = offerCard({ pain: "mild" });
+  const html = proto._renderCheckIn.call(fake, "manual");
+  assert.match(html, /<button class="go" data-action="check-in-send" >Send</);
+  assert.ok(!html.includes("check-in-conclude"));
 });
 
 test("Send and conclude: check-in first (with note and back to normal), then conclude", () =>

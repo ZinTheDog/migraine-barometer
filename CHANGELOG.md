@@ -5,6 +5,24 @@ What changed for someone using Migraine Barometer, newest first.
 > Settings, entities and the dashboard can still change between 0.x
 > versions. Your logged attacks are kept.
 
+## 0.3.1
+- **Privacy fix: the CSV download link is no longer in the Last export
+  sensor.** The link works without signing in, for 5 minutes, so anyone who
+  could see that sensor while it worked could have downloaded the exported
+  log. That includes other people using your Home Assistant, and anything you
+  send its sensors to, such as MQTT. The link is now only in the card that
+  made the export, the notification and the action's response. Last export
+  still shows when, the file and the number of rows.
+- If you reload the page after an export, the card's **Download** button is
+  gone. Use the link in the notification, or export again.
+- If an automation or template used `url` or `link_expires` from
+  **Last export**, use the `export_csv` action's response instead.
+- The texts that said a download link works only for you were wrong, and now
+  say that anyone with the link can download the file until it expires.
+- **Check-ins:** when you answer None and Normal, the green outline moves from
+  **Send** to **Send and conclude**. **Send** still works if you want to keep
+  the log open.
+
 ## 0.3.0
 A simpler Log card, attacks you can bring back from a CSV export, and the city
 of each attack.

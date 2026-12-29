@@ -15,7 +15,7 @@
  * It stores nothing in the browser and never shows coordinates.
  */
 
-const CARD_VERSION = "0.3.0";
+const CARD_VERSION = "0.3.1";
 const DOMAIN = "migraine_barometer";
 const TAG = "migraine-barometer-log-card";
 const EDITOR_TAG = "migraine-barometer-log-card-editor";
@@ -536,7 +536,7 @@ button, .button {
   gap: 8px;
 }
 button.primary, .button.primary { background: var(--mb-accent-fill); color: var(--mb-on-accent); border-color: transparent; }
-/* Send: a green outline, not filled, so it doesn't look like a picked answer.
+/* The suggested send button: a green outline, not filled, so it doesn't look like a picked answer.
    The inner shadow makes the line 2px without changing the button's size. */
 button.go { background: transparent; border-color: var(--mb-go); box-shadow: inset 0 0 0 1px var(--mb-go); }
 button.danger { color: var(--mb-error-text); border-color: var(--mb-error); background: transparent; }
@@ -1686,10 +1686,8 @@ class MigraineBarometerCard extends HTMLElement {
     this._entities = personEntities(this._hass, this._entityId);
     if (this._api === true) this._subscribe();
     const attack = this._attack;
-    const exportAttrs = this._state("last_export")?.attributes || {};
     const watched = ["last_attack", "days_since_last_attack", "attacks_last_30_days"]
       .map((k) => this._state(k)?.state ?? "")
-      .concat([exportAttrs.url ?? "", exportAttrs.link_expires ?? ""])
       .join(";");
     const signature = [
       this._view,
@@ -2367,6 +2365,9 @@ class MigraineBarometerCard extends HTMLElement {
     const ready = draft.pain && draft.function && (!nextDay || draft.back);
     const offer = this._concludeOffer(kind);
     this._offerNow = offer;
+    // The green outline marks the likely next tap: Send and conclude when it
+    // can be used, otherwise Send. Only one button has it at a time.
+    const conclude = Boolean(offer && ready);
     return `<section class="checkin" id="checkin" aria-labelledby="ci-h">
   <h3 id="ci-h">${esc(CHECK_IN_TITLES[kind])}</h3>
   ${chips("ci-pain", "Pain now", PAIN_CHOICES, draft.pain)}
@@ -2380,14 +2381,14 @@ class MigraineBarometerCard extends HTMLElement {
       : ""
   }
   <div class="row">
-    <button class="go" data-action="check-in-send" ${ready && !this._busy ? "" : "disabled"}>Send</button>
+    <button class="${conclude ? "" : "go"}" data-action="check-in-send" ${ready && !this._busy ? "" : "disabled"}>Send</button>
     ${kind === "manual" ? `<button class="quiet" data-action="check-in-cancel" ${this._disabled()}>Cancel</button>` : ""}
   </div>
   ${
     offer
       ? `<div class="conclude-offer" id="ci-offer">
     <p>Would you like to conclude this migraine log?</p>
-    <button class="block" data-action="check-in-conclude" ${ready && !this._busy ? "" : "disabled"}>Send and conclude</button>
+    <button class="block${conclude ? " go" : ""}" data-action="check-in-conclude" ${ready && !this._busy ? "" : "disabled"}>Send and conclude</button>
   </div>`
       : ""
   }
@@ -3304,7 +3305,7 @@ class MigraineBarometerCard extends HTMLElement {
     let exportBlock;
     if (exp?.url && expires && expires > now) {
       exportBlock = `<a class="button ready" href="${esc(exp.url)}" target="_blank" rel="noopener">Download your file (works until ${esc(fmtTime(hass, expires))})</a>
-  <p class="hint">${esc(exp.rows)} ${exp.rows === 1 ? "entry" : "entries"}. The link works only for you, for 5 minutes.</p>`;
+  <p class="hint">${esc(exp.rows)} ${exp.rows === 1 ? "entry" : "entries"}. Anyone with this link can download the file until it expires, so don't share it.</p>`;
     } else {
       exportBlock = `<button data-action="export" ${this._disabled()}>Export to CSV</button>
   ${exp ? `<p class="hint">${exp.url ? "Link expired — press Export to CSV again." : `Saved ${esc(exp.rows)} entries to ${esc(exp.file)} in the media folder.`}</p>` : ""}`;
@@ -3323,17 +3324,14 @@ class MigraineBarometerCard extends HTMLElement {
   }
 
   /**
-   * The latest export: the one pressed here, or the person's Last export
-   * sensor, whose live link (an attribute the recorder never stores)
-   * survives a page reload while it works. A working link wins.
+   * The export made with this card, from the action's response. Its link is
+   * kept only here, so a page reload forgets it: anyone who has the link
+   * can use it, so no sensor holds it.
    */
   _exportInfo(now) {
-    const works = (e) => Boolean(e?.url && parseTime(e.link_expires) > now);
-    const pressed = this._history.export;
-    const attrs = this._state("last_export")?.attributes;
-    const sensor = attrs?.url ? { url: attrs.url, link_expires: attrs.link_expires, rows: attrs.rows, file: attrs.file } : null;
-    const exp = works(pressed) ? pressed : works(sensor) ? sensor : pressed;
-    if (works(exp)) this._renderAt(parseTime(exp.link_expires));
+    const exp = this._history.export;
+    const expires = parseTime(exp?.link_expires);
+    if (exp?.url && expires > now) this._renderAt(expires);
     return exp;
   }
 

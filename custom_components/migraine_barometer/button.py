@@ -57,7 +57,7 @@ class StartAttackButton(ButtonEntity):
 
 class ExportButton(ButtonEntity):
     """Writes this person's entries to a CSV in the media folder, and keeps
-    the result (with the download link) for the dashboard's Last export."""
+    when, the file and its row count for the person's Last export."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "export_csv"
@@ -78,7 +78,7 @@ class ExportButton(ButtonEntity):
             [self._subentry.title],
             self._context.user_id if self._context else None,
         )
-        remember_export(self.hass, self._controls, result)
+        remember_export(self._controls, result)
 
 
 class GetDashboardButton(ButtonEntity):

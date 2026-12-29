@@ -19,11 +19,10 @@ from homeassistant.util.hass_dict import HassKey
 from .const import DOMAIN
 from .log import AttackLog
 
-# Each person's last export, by sub-entry ID. Kept in hass.data, outside
-# the config entry, so it survives a reload (saving Configure, adding a
-# person) while its link still works. It's memory only: the
-# signed link is never written to storage, the recorder or Home
-# Assistant's restore-state file, so after a restart it's gone.
+# Each person's last export (when, file and rows), by sub-entry ID. Kept in
+# hass.data, outside the config entry, so it survives a reload (saving
+# Configure, adding a person). Memory only, so after a restart it's gone.
+# The download link is never kept here.
 DATA_LAST_EXPORTS: HassKey[dict[str, dict[str, Any]]] = HassKey(
     f"{DOMAIN}_last_exports"
 )
@@ -61,23 +60,6 @@ class PersonControls:
             self._exports.pop(self.person, None)
         else:
             self._exports[self.person] = value
-
-    def link_seconds_left(self) -> float | None:
-        """Seconds until the last export's link expires, if it still works."""
-        export = self.last_export or {}
-        expires = export.get("link_expires")
-        if not (export.get("url") and expires):
-            return None
-        left = (dt_util.parse_datetime(expires) - dt_util.utcnow()).total_seconds()
-        return left if left > 0 else None
-
-    def download_link(self) -> str | None:
-        """The last export's download link while it still works."""
-        export = self.last_export or {}
-        expires = export.get("link_expires")
-        if export.get("url") and expires and dt_util.utcnow() < dt_util.parse_datetime(expires):
-            return export["url"]
-        return None
 
     async def async_start(self) -> None:
         """Open an entry now, with the conditions snapshot."""

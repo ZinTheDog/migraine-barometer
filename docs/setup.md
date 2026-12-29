@@ -114,7 +114,7 @@ automations, scripts, voice and Developer tools, and each person's device has
 with the Log card; add the Forecast card yourself): on the place's device ("Home") press **Get dashboard**
 under Configuration. The "Migraine Barometer dashboard" notification
 holds a short text to copy (and a **Download** link to it as a file, for
-5 minutes, only for you). Open your new dashboard, pencil, three dots >
+5 minutes; anyone with the link can use it until then). Open your new dashboard, pencil, three dots >
 **Raw configuration editor**, paste over everything, and Save. Or use
 Settings > Developer tools > Actions > "Migraine Barometer: Get
 dashboard", where you can also pick only some people or turn on **Use the

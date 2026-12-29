@@ -815,21 +815,17 @@ class RecentAttacksSensor(LogEntity, SensorEntity):
 
 class LastExportSensor(ControlEntity, SensorEntity):
     """When the person's data was last exported with Export to CSV, the file
-    and its row count, and the download link while it works.
+    and its row count.
 
-    The link is in an attribute that the recorder never stores, so it
-    never reaches the database; it's dropped from the state when it
-    expires. Like the export notification, anyone signed in to this Home
-    Assistant can see it while it works, and it only works for the user
-    who pressed Export (it's signed with their sign-in). Kept in memory
-    only (controls.DATA_LAST_EXPORTS): it survives a reload of the place,
-    but not a restart, after which it's unknown. Deliberately not a
-    RestoreSensor: restore state is saved to a file, and the link must
-    never be written anywhere.
+    Never the download link: anyone who has it can download the file until
+    it expires, and a state goes to every dashboard user and to everything
+    that receives state changes. The link is only in the export's response
+    and its notification. Kept in memory only (controls.DATA_LAST_EXPORTS):
+    this survives a reload of the place, but not a restart, after which
+    it's unknown.
     """
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _unrecorded_attributes = frozenset({"url"})
 
     def __init__(self, controls: PersonControls, subentry, key: str) -> None:
         super().__init__(controls, subentry, key)
@@ -842,12 +838,7 @@ class LastExportSensor(ControlEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         export = self._controls.last_export or {}
-        return {
-            "file": export.get("file"),
-            "rows": export.get("rows"),
-            "url": self._controls.download_link(),
-            "link_expires": export.get("link_expires") if export.get("url") else None,
-        }
+        return {"file": export.get("file"), "rows": export.get("rows")}
 
 
 class OnlineDataSensor(CoordinatorEntity[PlaceCoordinator], SensorEntity):

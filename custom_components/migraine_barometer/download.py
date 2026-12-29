@@ -11,9 +11,11 @@ Uses only Home Assistant's own authenticated web mechanisms:
   signature gets 403 and a short page saying to export again. So tapping
   an old link from a notification can't get a phone's address banned.
 - The link handed out is signed with `async_sign_path`, the same short-lived
-  signature Home Assistant uses for media and camera links. It's tied to
-  the signed-in user who asked for the export, covers only that one file,
-  and stops working after LINK_LIFETIME. No long-lived token is ever put in
+  signature Home Assistant uses for media and camera links. It
+  covers only that one file, and stops working after LINK_LIFETIME or when
+  the user who asked is signed out. It doesn't check who opens it: anyone
+  who has the link can download the file until then. So it's given only in
+  the action's response and the notification, never in an entity's state. No long-lived token is ever put in
   a link, and nothing is placed in the public www folder.
 - Only CSV files directly inside the exports folder are served, by exact
   file name; anything else (other folders, "..", other file types) is
@@ -26,8 +28,7 @@ Uses only Home Assistant's own authenticated web mechanisms:
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
@@ -83,8 +84,6 @@ class _Notice:
     generation: int = 0
     showing: bool = False
     cancel_expiry: CALLBACK_TYPE | None = None
-    # Other things to do when a link expires (see async_at_expiry).
-    timers: set[CALLBACK_TYPE] = field(default_factory=set)
 
 
 # One per notification that can carry a link: the export's and the dashboard's.
@@ -124,9 +123,6 @@ def async_setup_download(hass: HomeAssistant) -> None:
         for notice in notices.values():
             if notice.cancel_expiry:
                 notice.cancel_expiry()
-            for cancel in list(notice.timers):
-                cancel()
-            notice.timers.clear()
 
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stop)
 
@@ -166,26 +162,14 @@ def async_notify(
     notice.cancel_expiry = async_call_later(hass, LINK_LIFETIME, _expire)
 
 
-@callback
-def async_at_expiry(hass: HomeAssistant, action: Callable[[], None]) -> None:
-    """Run action when a link made now expires (not if Home Assistant stops first)."""
-    notice = hass.data[DATA_NOTICE]
-
-    @callback
-    def _run(_now: datetime) -> None:
-        notice.timers.discard(cancel)
-        action()
-
-    cancel = async_call_later(hass, LINK_LIFETIME, _run)
-    notice.timers.add(cancel)
-
-
 def signed_link(hass: HomeAssistant, path: Path) -> str:
     """A link to one export file that works for LINK_LIFETIME.
 
     Call it while handling a signed-in user's request (an action or a
-    button press from the app): the signature is tied to that user's
-    sign-in, so it stops working if they're signed out or removed.
+    button press from the app): the signature is made with that user's
+    sign-in, so it stops working if they're signed out or removed. It
+    doesn't check who opens it: anyone who has the link can use it until it
+    expires, so never put it in a state, an attribute, an event or a log.
     """
     return async_sign_path(hass, f"{URL_PREFIX}/{path.name}", LINK_LIFETIME)
 

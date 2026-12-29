@@ -243,7 +243,8 @@ change it before you update. [CHANGELOG.md](CHANGELOG.md) lists them all.
   10 days. If you also send your history to another database, such as
   InfluxDB, it stays there until you delete it.
 - Exports go to the private media folder. Their download links work for
-  5 minutes. An export holds everything logged, including whether you were at
+  5 minutes, and anyone with the link can download the file until then, so
+  don't share it. An export holds everything logged, including whether you were at
   home, in one of your zones (by name) or away, how far from home you were
   and, if you turned it on, the city.
 - A file you import is read on your Home Assistant, and the uploaded copy is

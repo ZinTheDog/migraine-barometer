@@ -615,8 +615,8 @@ async def async_export(
         message = (
             f'{where}\n\nYour file is ready. Tap **<a href="{link}" '
             f'target="_blank">Download</a>** (works until {until}).\n\n'
-            "The link works only for you, while you're signed in. The file "
-            "isn't shared on the web in any other way."
+            "Anyone with this link can download the file until it expires, "
+            "so don't share it."
         )
         expired = f"{where}\n\nLink expired — press Export to CSV again."
         download.async_notify(hass, message, expired)
@@ -624,19 +624,21 @@ async def async_export(
 
 
 @callback
-def remember_export(hass: HomeAssistant, controls: Any, result: dict[str, Any]) -> None:
-    """Show an export on the person's Last export and Download ready, and
-    refresh them when the link expires. In memory only (controls.py)."""
-    controls.last_export = {"at": dt_util.utcnow(), **result}
-    if "url" in result:
-        download.async_at_expiry(hass, controls.log.notify)
+def remember_export(controls: Any, result: dict[str, Any]) -> None:
+    """Show an export on the person's Last export: when, file and rows only.
+    The link stays out, because anyone who has it can use it."""
+    controls.last_export = {
+        "at": dt_util.utcnow(),
+        "file": result["file"],
+        "rows": result["rows"],
+    }
     controls.log.notify()
 
 
 async def _async_export_csv(call: ServiceCall) -> ServiceResponse:
     """Like the person's Export to CSV button when a signed-in user exports
-    exactly one person: that person's Last export and Download
-    ready show the result, so the link survives a page reload. A file of
+    exactly one person: that person's Last export
+    shows when, the file and its rows (never the link). A file of
     several people or everyone isn't one person's export, so it changes no
     person's Last export; the notification and the response still have
     the link."""
@@ -649,7 +651,7 @@ async def _async_export_csv(call: ServiceCall) -> ServiceResponse:
         place, people = selection[0]
         if people is not None and len(people) == 1:
             (person,) = people
-            remember_export(hass, place.runtime_data.controls[person], result)
+            remember_export(place.runtime_data.controls[person], result)
     return result
 
 

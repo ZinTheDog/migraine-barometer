@@ -16,11 +16,14 @@ from unittest.mock import patch
 import pytest
 from yarl import URL
 
+from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
-from pytest_homeassistant.common import async_fire_time_changed
+from pytest_homeassistant.common import async_capture_events, async_fire_time_changed
+
+from custom_components.migraine_barometer.controls import DATA_LAST_EXPORTS
 
 from .conftest import NOW, person, setup_place
 
@@ -264,14 +267,20 @@ async def test_a_newer_export_keeps_its_own_link(
     ]
 
 
-async def test_last_export_shows_the_link_but_never_records_it(
+def assert_no_link_in_states(hass: HomeAssistant) -> None:
+    """No entity holds a signed link: anyone who has one can use it."""
+    for state in hass.states.async_all():
+        assert "authSig" not in f"{state.state} {dict(state.attributes)}", state.entity_id
+
+
+async def test_last_export_never_holds_the_link(
     hass: HomeAssistant, frozen, mock_open_meteo, media, hass_ws_client
 ) -> None:
-    """The History card reads Last export: file, rows and the link while it
-    works. The link is never written to the recorder, and is dropped at
-    expiry."""
+    """Last export has when, the file and rows. The link works without a
+    sign-in, so no state change ever carries it."""
     await place(hass)
     assert hass.states.get("sensor.alex_last_export").state == "unknown"
+    events = async_capture_events(hass, EVENT_STATE_CHANGED)
     await ws_call(
         hass, hass_ws_client, "button", "press", {"entity_id": "button.alex_export_to_csv"}
     )
@@ -279,20 +288,26 @@ async def test_last_export_shows_the_link_but_never_records_it(
     assert last.state == "2026-03-01T12:00:00+00:00"
     assert last.attributes["file"].endswith("migraine_2026-03-01_120000_alex.csv")
     assert last.attributes["rows"] == 0
-    assert last.attributes["url"].startswith(PREFIX + "migraine_2026-03-01_120000_alex.csv?authSig=")
-    assert last.attributes["link_expires"] == "2026-03-01T12:05:00+00:00"
-    assert "url" in last.state_info["unrecorded_attributes"]
-    assert "file" not in last.state_info["unrecorded_attributes"]
-
-    frozen.tick(timedelta(minutes=5, seconds=1))
-    async_fire_time_changed(hass, dt_util.utcnow())
-    await hass.async_block_till_done()
-    last = hass.states.get("sensor.alex_last_export")
-    assert last.attributes["url"] is None
-    assert last.attributes["file"].endswith("_alex.csv")  # "Link expired"
+    assert "url" not in last.attributes and "link_expires" not in last.attributes
+    assert_no_link_in_states(hass)
+    changed = [event.data["new_state"] for event in events]
+    assert any(state.entity_id == "sensor.alex_last_export" for state in changed)
+    assert not any("authSig" in str(state.as_dict()) for state in changed)
 
 
-async def test_no_link_on_last_export_for_an_automation(
+async def test_the_link_needs_no_sign_in_and_the_texts_say_so(
+    hass: HomeAssistant, frozen, mock_open_meteo, media, hass_ws_client, hass_client_no_auth
+) -> None:
+    """Why the link stays out of states: someone who isn't signed in can use it."""
+    await place(hass)
+    link, message = await signed_export(hass, hass_ws_client)
+    client = await hass_client_no_auth()
+    assert (await client.get(link)).status == 200
+    assert "Anyone with this link can download the file until it expires" in message
+    assert "only for you" not in message
+
+
+async def test_last_export_for_an_automation(
     hass: HomeAssistant, frozen, mock_open_meteo, media
 ) -> None:
     await place(hass)
@@ -300,8 +315,9 @@ async def test_no_link_on_last_export_for_an_automation(
         "button", "press", {"entity_id": "button.alex_export_to_csv"}, blocking=True
     )
     attributes = hass.states.get("sensor.alex_last_export").attributes
-    assert attributes["url"] is None and attributes["link_expires"] is None
-    # There's no Download ready entity (the card reads Last export).
+    assert attributes["file"].endswith("_alex.csv")
+    assert "url" not in attributes and "link_expires" not in attributes
+    # There's no Download ready entity.
     assert hass.states.get("binary_sensor.alex_download_ready") is None
 
 
@@ -387,12 +403,11 @@ async def test_dashboard_from_an_automation_has_no_link(
     assert "url" not in response
 
 
-async def test_reload_keeps_a_live_export_until_it_expires(
+async def test_reload_keeps_last_export(
     hass: HomeAssistant, frozen, mock_open_meteo, media, hass_ws_client, hass_storage
 ) -> None:
-    """Saving Configure reloads the place. A link that still works
-    keeps showing on Last export until it expires, and
-    then shows as expired, as without a reload. The link is never stored."""
+    """Saving Configure reloads the place. Last export stays, without a
+    link, and the link is never stored."""
     import json
 
     entry = await place(hass)
@@ -400,24 +415,13 @@ async def test_reload_keeps_a_live_export_until_it_expires(
     await ws_call(
         hass, hass_ws_client, "button", "press", {"entity_id": "button.alex_export_to_csv"}
     )
-    link = hass.states.get(last).attributes["url"]
-    assert link
-
-    frozen.tick(timedelta(minutes=2))
-    async_fire_time_changed(hass, dt_util.utcnow())
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert hass.states.get(last).state == "2026-03-01T12:00:00+00:00"
-    assert hass.states.get(last).attributes["url"] == link
-
-    frozen.tick(timedelta(minutes=3, seconds=1))
-    async_fire_time_changed(hass, dt_util.utcnow())
-    await hass.async_block_till_done()
-    attributes = hass.states.get(last).attributes
-    assert attributes["url"] is None
-    assert attributes["file"].endswith("_alex.csv")  # the card says "Link expired"
-
-    # Nothing written by Home Assistant's storage helper holds the link.
+    assert hass.states.get(last).attributes["file"].endswith("_alex.csv")
+    assert_no_link_in_states(hass)
+    # Neither memory nor anything Home Assistant's storage helper wrote has it.
+    assert "authSig" not in str(hass.data[DATA_LAST_EXPORTS])
     assert "authSig" not in json.dumps(hass_storage, default=str)
 
 
@@ -425,12 +429,11 @@ async def test_restart_shows_nothing_stale(
     hass: HomeAssistant, frozen, mock_open_meteo, media, hass_ws_client, hass_storage
 ) -> None:
     """A restart clears memory, and nothing restores the export: Last export
-    is unknown, never an old link."""
+    is unknown, never an old one."""
     import json
 
     from homeassistant.helpers import restore_state
 
-    from custom_components.migraine_barometer.controls import DATA_LAST_EXPORTS
     from custom_components.migraine_barometer.sensor import LastExportSensor
 
     assert not issubclass(LastExportSensor, restore_state.RestoreEntity)
@@ -448,15 +451,15 @@ async def test_restart_shows_nothing_stale(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     state = hass.states.get("sensor.alex_last_export")
-    assert state.state == "unknown" and state.attributes["url"] is None
+    assert state.state == "unknown" and state.attributes["file"] is None
 
 
 async def test_export_action_for_one_person_shows_on_last_export(
     hass: HomeAssistant, frozen, mock_open_meteo, media, hass_ws_client, hass_storage
 ) -> None:
     """The card exports with the action. For a signed-in user and
-    exactly one person, Last export and its expiry timer
-    behave as after the button. The link is still never stored or recorded."""
+    exactly one person, Last export behaves as after the button. The
+    link is only in the response."""
     import json
 
     from homeassistant.helpers import restore_state
@@ -469,16 +472,12 @@ async def test_export_action_for_one_person_shows_on_last_export(
     )
     state = hass.states.get(last)
     assert state.state == "2026-03-01T12:00:00+00:00"
-    assert state.attributes["url"] == response["url"]
-    assert state.attributes["link_expires"] == "2026-03-01T12:05:00+00:00"
-    assert "url" in state.state_info["unrecorded_attributes"]
+    assert state.attributes["file"] == response["file"]
+    assert "authSig" in response["url"]
+    assert response["link_expires"].startswith("2026-03-01T")
+    assert_no_link_in_states(hass)
     await restore_state.async_get(hass).async_dump_states()
     assert "authSig" not in json.dumps(hass_storage, default=str)
-
-    frozen.tick(timedelta(minutes=5, seconds=1))
-    async_fire_time_changed(hass, dt_util.utcnow())
-    await hass.async_block_till_done()
-    assert hass.states.get(last).attributes["url"] is None
 
 
 async def test_export_action_for_everyone_or_an_automation_changes_no_last_export(

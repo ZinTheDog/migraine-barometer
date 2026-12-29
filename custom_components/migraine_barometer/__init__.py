@@ -17,10 +17,9 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.typing import ConfigType
 
 from .card import add_card, async_setup_card, remove_card
@@ -201,16 +200,6 @@ async def async_setup_entry(
         )
         for subentry_id, person in people.items()
     }
-    # A download link made before a reload still works: refresh Last export
-    # and Download ready when it expires, as the Export button does.
-    @callback
-    def _link_expired(_now: datetime) -> None:
-        log.notify()
-
-    for person_controls in controls.values():
-        if (left := person_controls.link_seconds_left()) is not None:
-            entry.async_on_unload(async_call_later(hass, left, _link_expired))
-
     entry.runtime_data = MigraineBarometerData(
         pool,
         air_quality_pool,
